@@ -18,11 +18,14 @@ function stopSource(){
 }
 async function startGraph(){
   if(!Audio)throw Error('This browser does not support audio visualization.');
-  const ac=new Audio();ctx=ac;analyser=ac.createAnalyser();analyser.fftSize=2048;analyser.smoothingTimeConstant=.65;
+  const ac=new Audio();ctx=ac;analyser=ac.createAnalyser();analyser.fftSize=2048;analyser.smoothingTimeConstant=.50;
   bins=new Uint8Array(analyser.frequencyBinCount);await ac.resume();return ac;
 }
 function active(label){current=label;ui.classList.remove('setup');status(label);reveal()}
-const coast=x=>.91-.33*x+.011*Math.sin(x*21)+.008*Math.sin(x*43);
+const coast=x=>{
+ const rig=window.HoneyglassOcean?.coast(x);
+ return Number.isFinite(rig)?rig:.96-.30*x+.018*Math.sin(x*17)+.008*Math.sin(x*43);
+};
 const catalog={
  birch:{bark:'#daccab',tip:'#e9dfa9',leaf:[75,102],spread:.66,fork:.67,branches:6,lean:-.14},
  cedar:{bark:'#56332b',tip:'#ba8550',leaf:[144,171],spread:.63,fork:.69,branches:8,lean:.05},
@@ -95,10 +98,11 @@ function drawTree(tree,t,dt,energy){
  g.restore();
 }
 
+let wavePulse=null,rmsData=null,activeContext=null;
 let lastFrame=0, slow={drums:0,bass:0,keys:0,guitar:0,vocals:0,volume:0,treble:0}, baselines={}, cooldowns={}, beads=[], breakers=[], honey=[], shorePhase=0;
 const tau=Math.PI*2,clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),rnd=(a,b)=>a+Math.random()*(b-a);
 function oceanReset(){
- lastFrame=0;cooldowns={};baselines={};Object.keys(slow).forEach(k=>slow[k]=0);
+ lastFrame=0;wavePulse?.reset();window.HoneyglassOcean?.reset();cooldowns={};baselines={};Object.keys(slow).forEach(k=>slow[k]=0);
  beads=[];breakers=[];trees=[];honey=[];shorePhase=0;woodCount=0;
 }
 function spectrum(a,b){
@@ -129,8 +133,8 @@ function rupture(b,t){
  for(let j=0;j<5;j++){const x=clamp(b.x+rnd(-.10,.10));honey.push({x,t:t+rnd(0,.15),a:rnd(.35,1)*b.force});}
  if(beads.length>390)beads.splice(0,beads.length-390);
 }
-function wave(t,force){
- const x=rnd(.16,.94);breakers.push({x,t,force,span:rnd(.18,.38),duration:1.65-force*.75,hit:false,phase:rnd(0,tau)});
+function wave(t,force,period){
+ const x=rnd(.16,.94);breakers.push({x,t,force,span:rnd(.18,.38),duration:period?clamp(period*1.8,.54,1.65):1.60-force*.70,hit:false,phase:rnd(0,tau)});
 }
 function draw(ms){
  if(!mode)return;
@@ -138,16 +142,30 @@ function draw(ms){
  if(analyser)analyser.getByteFrequencyData(bins);
  const k=spectrum(43,115), d=spectrum(115,235), lowMid=spectrum(235,840), mid=spectrum(840,2500), high=spectrum(2800,8500);
  const m=stemReady?meterStems():{drums:Math.max(k*.88,d*.73,high*.74),bass:k,keys:lowMid,guitar:mid,vocals:(lowMid+mid)*.43};
- m.volume=clamp(Math.max(k*.65,lowMid*.65,high*.42,(m.drums+m.bass+m.keys+m.guitar+m.vocals)/2.8));
+ let rms=0;
+ if(analyser&&typeof analyser.getFloatTimeDomainData==='function'){
+  if(!rmsData||rmsData.length!==analyser.fftSize)rmsData=new Float32Array(analyser.fftSize);
+  analyser.getFloatTimeDomainData(rmsData);
+  let sum=0;for(let i=0;i<rmsData.length;i++)sum+=rmsData[i]*rmsData[i];
+  rms=Math.sqrt(sum/rmsData.length);
+ }
+ m.volume=clamp(Math.max(1-Math.exp(-9*rms),k*.35,lowMid*.31,high*.22));
  m.treble=high;
- for(const key of Object.keys(slow))slow[key]+=(m[key]-slow[key])*(1-Math.exp(-dt*(m[key]>slow[key]?12:3.4)));
+ if(ctx!==activeContext){activeContext=ctx;wavePulse?.reset();}
+ if(!wavePulse&&window.HoneyglassOcean?.trackAudio)wavePulse=window.HoneyglassOcean.trackAudio();
+ const pulse=wavePulse?.sample(ctx?.currentTime??t,dt,stemReady?m.drums:Math.max(k,m.drums*.82),m.volume);
+ if(pulse)m.volume=pulse.loud;
+ for(const key of Object.keys(slow))slow[key]+=(m[key]-slow[key])*(1-Math.exp(-dt*(m[key]>slow[key]?16:4.5)));
  g.clearRect(0,0,w,h);
- if(reduce.matches){raf=requestAnimationFrame(draw);return;}
- const U=Math.min(w,h),v=slow.volume,b=slow.bass;
- const playing=!!analyser;
- if(playing && (pop(t,'drums',m.drums,.24,dt,.21)||pop(t,'bass',m.bass,.25,dt,.54)))wave(t,clamp(.15+v*.46+b*.46+m.drums*.23));
+ if(reduce.matches){window.HoneyglassOcean?.show(false);raf=requestAnimationFrame(draw);return;}
+ const U=Math.min(w,h),v=slow.volume,b=slow.bass, playing=!!analyser;
+ const strike=playing?(pulse?.beat??(pop(t,'drums',m.drums,.24,dt,.24)?.62:0)):0;
+ const gpu=window.HoneyglassOcean?.frame(dt,slow,strike)??false;
+ if(strike>0)wave(t,clamp(.14+v*.36+b*.40+strike*.30),pulse?.period);
+ const interval=3.2-v*.92-b*.47;
  shorePhase+=dt*(.19+v*.43+b*.54);
- if(playing&&v>.14&&t-(cooldowns.ambient??-99)>2.9-v*1.25-b*.58){wave(t,clamp(.14+v*.48+b*.51));cooldowns.ambient=t}
+ if(playing && v>.15 && t-(cooldowns.ambient??-99)>interval && (!strike&&!pulse?.period) &&
+    !breakers.some(a=>t-a.t<1.0)){wave(t,clamp(.12+v*.40+b*.41));cooldowns.ambient=t;}
  if(playing&&pop(t,'keys',m.keys,.239,dt,1.08))newTree(t,m.keys,'keys');
  if(playing&&pop(t,'guitar',m.guitar,.245,dt,1.22))newTree(t,m.guitar,'guitar');
  g.globalCompositeOperation='screen';
@@ -168,7 +186,7 @@ function draw(ms){
   g.fillStyle=a;g.fillRect(w*.15,y,w*.85,1+fl*2);
   for(let i=0;i<4;i++)glow(x-w*(.13+i*.09),y+h*(.055+i*.050),U*(.009+i*.012),'161,95,255',fl*(.26-i*.033));
  }
- for(let row=0;row<9;row++){
+ if(!gpu)for(let row=0;row<9;row++){
   const p=(shorePhase*.65+row/9)%1;
   g.beginPath();
   for(let i=0;i<=64;i++){
@@ -182,15 +200,16 @@ function draw(ms){
  for(const e of breakers){
   const phase=(t-e.t)/e.duration,run=Math.min(1,phase);
   if(phase>.95&&!e.hit){e.hit=true;rupture(e,t)}
-  const alpha=(1-clamp((phase-1)*1.5))*.92;
+  const alpha=clamp(.20+phase*1.7)*(1-clamp((phase-1)*1.5))*.78;
   const x0=clamp(e.x-e.span),x1=clamp(e.x+e.span);
   const line=g.createLinearGradient(x0*w,0,x1*w,0);line.addColorStop(0,'#afefff00');line.addColorStop(.44,'rgba(109,234,252,'+alpha+')');line.addColorStop(.65,'rgba(247,255,253,'+alpha+')');line.addColorStop(1,'#afefff00');
   const points=[];
-  for(let i=0;i<=64;i++){const k=i/64,x=x0+(x1-x0)*k,y=coast(x)-(.25*(1-run))+(Math.sin(k*8+e.phase)*.014+Math.sin(k*39+e.phase)*.005)*(e.force+.32)*Math.sin(k*Math.PI);
+  for(let i=0;i<=64;i++){const k=i/64,x=x0+(x1-x0)*k,edge=coast(x),offshore=Math.max(.540,edge-.235);
+   const y=offshore+(edge-offshore)*run+(Math.sin(k*8+e.phase)*.017+Math.sin(k*39+e.phase)*.004)*(e.force+.32)*Math.sin(k*Math.PI);
    points.push([x*w,y*h]);}
   g.beginPath();for(const [x,y] of points)g.lineTo(x,y);for(let i=points.length-1;i>=0;i--)g.lineTo(points[i][0],points[i][1]-h*(.006+e.force*.040)*Math.sin(i/64*Math.PI));g.closePath();
   g.fillStyle='rgba(25,144,194,'+(alpha*.24)+')';g.fill();
-  g.beginPath();for(const [x,y] of points)g.lineTo(x,y);g.lineWidth=1.1+alpha*(1.8+e.force*4.2);g.strokeStyle=line;g.stroke();
+  g.beginPath();for(const [x,y] of points)g.lineTo(x,y);g.lineWidth=.75+alpha*(1.1+e.force*4.6);g.strokeStyle=line;g.stroke();
   if(phase>1){const retreat=clamp((phase-1)*1.63);g.beginPath();for(const [x,y] of points)g.lineTo(x,y+h*.037*Math.sin(retreat*Math.PI));g.strokeStyle='rgba(255,193,84,'+alpha*.42+')';g.lineWidth=1;g.stroke();}
  }
  honey=honey.filter(p=>t-p.t<2.1);
@@ -214,8 +233,8 @@ function toggle(){
   mode=!mode;document.body.classList.toggle('party',mode);$('party').setAttribute('aria-pressed',String(mode));$('party').textContent=mode?'Back to Lab':'Party Mode';
   for(const id of ['mic','track','demo','stems','status','fx'])$(id).hidden=!mode;
   ui.classList.toggle('setup',mode);reveal();
-  if(mode){oceanReset();status('Choose a source. True instrument tracking uses synchronized stems.');raf=requestAnimationFrame(draw)}
-  else{cancelAnimationFrame(raf);stopSource();oceanReset();document.documentElement.style.removeProperty('--pulse')}
+  if(mode){window.HoneyglassOcean?.show(true);oceanReset();status('Choose a source. True instrument tracking uses synchronized stems.');raf=requestAnimationFrame(draw)}
+  else{window.HoneyglassOcean?.show(false);cancelAnimationFrame(raf);stopSource();oceanReset();document.documentElement.style.removeProperty('--pulse')}
 }
 async function select(kind,file){
   stopSource(); const token=generation;ui.classList.add('setup');status(kind==='mic'?'Allow microphone access in your browser…':'Starting audio…');

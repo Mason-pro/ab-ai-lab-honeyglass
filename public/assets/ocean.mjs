@@ -1,0 +1,153 @@
+import * as THREE from './vendor/three.module.min.js';
+import {trackAudio} from './pulse.mjs';
+
+const vertex=`
+uniform float uPhase,uBass,uDrive,uBeat,uWidth,uFov;
+varying vec3 vWorld;
+varying vec3 vNormalSea;
+varying float vDepth;
+float sea(vec2 p) {
+  float x=p.x, z=p.y;
+  float a=sin(z*.94+x*.30+.35*sin(x*.7)-uPhase*1.53);
+  float c=sin(z*1.68-x*.65-uPhase*1.24);
+  float d=sin(z*2.54+x*.46-uPhase*2.22);
+  float e=sin(z*3.8+x*2.1-uPhase*2.78);
+  float swell=(a*.28+c*.155+d*.09+e*.038);
+  float ridge=pow(.5+.5*sin(z*.63+x*.135-uPhase*1.18),4.);
+  float swellRamp=1./(1.+max(0.,z)*.018);
+  return (swell*(.66+uDrive*.80)+ridge*(.09+uBass*.70+uBeat*.31))*swellRamp;
+}
+void main(){
+  float depth=1.25+pow(uv.y,2.55)*198.;
+  float x=(uv.x-.5)*2.*depth*uFov*uWidth*1.17;
+  float z=depth-11.;
+  float hh=sea(vec2(x,z));
+  const float d=.11;
+  float dhx=(sea(vec2(x+d,z))-hh)/d;
+  float dhz=(sea(vec2(x,z+d))-hh)/d;
+  vWorld=vec3(x,hh,-z);
+  vNormalSea=normalize(vec3(-dhx,1.,dhz));
+  vDepth=depth;
+  gl_Position=projectionMatrix*viewMatrix*vec4(vWorld,1.);
+}`;
+const fragment=`
+uniform sampler2D uPlate;
+uniform vec2 uResolution;
+uniform float uPhase,uDrive,uBeat,uBass,uColor,uVocal,uAir;
+uniform float uShore[49];
+varying vec3 vWorld;
+varying vec3 vNormalSea;
+varying float vDepth;
+float shoreline(float x){
+  float p=clamp(x,0.,.99999)*48.;
+  int a=int(floor(p));
+  return mix(uShore[a],uShore[a+1],fract(p));
+}
+vec3 spectrum(float t){return .56+.44*cos(6.2831853*(t+vec3(.00,.26,.54)));}
+void main(){
+  vec2 uv=gl_FragCoord.xy/uResolution;
+  float y=1.-uv.y;
+  float edge=shoreline(uv.x);
+  if(y>edge+.014||y<.501) discard;
+  float margin=edge-y;
+  float t=uPhase;
+  vec3 n=normalize(vNormalSea);
+  float waves=sin(vWorld.x*2.4+vDepth*4.5-t*2.0)*.45+sin(vWorld.x*3.8-vDepth*7.8-t*2.7)*.24;
+  n=normalize(n+vec3(waves*.085,0.,sin(vWorld.x*5.5+vDepth*5.-t*2.9)*.059));
+  vec3 V=normalize(cameraPosition-vWorld);
+  float fresnel=pow(1.-max(0.,dot(n,V)),4.);
+  vec2 warp=vec2(n.x*.013,n.z*.012)*(1.+uBass*1.3)*(1.-smoothstep(36.,118.,vDepth));
+  vec2 texuv=clamp(uv+warp,vec2(.002),vec2(.998));
+  vec3 plate=texture2D(uPlate,texuv).rgb;
+  vec2 skyUV=vec2(clamp(uv.x+n.x*.22,0.,1.),min(.96,.53+abs(n.z)*.20+fresnel*.12));
+  vec3 sky=texture2D(uPlate,skyUV).rgb;
+  vec3 depthColor=mix(vec3(.009,.025,.12),vec3(.015,.13,.20),clamp((n.y-.5)*.8,0.,1.));
+  vec3 vivid=spectrum(uColor+vDepth*.043+vWorld.x*.079+t*.029);
+  vec3 teal=mix(vec3(.035,.65,.68),vivid,.35+uDrive*.42);
+  vec3 moon=normalize(vec3(.32,.19,-1.));
+  float glint=pow(max(0.,dot(n,normalize(V+moon))),36.);
+  float ridge=vWorld.y*(.95+uDrive*.38)+abs(n.z)*.21+.040*waves;
+  float cap=smoothstep(.28,.58,ridge)*(1.-smoothstep(27.,105.,vDepth));
+  float foamGrain=.62+.38*sin(vWorld.x*16.+vDepth*22.+sin(vWorld.x*13.-t*1.3)*2.5);
+  float foam=cap*foamGrain*(.32+uBeat*.31+uDrive*.45);
+  float shore=exp(-abs(margin-(.006+uBass*.009))*90.)*smoothstep(.004,.012,margin);
+  float glass=(.5+.5*sin(vWorld.x*14.+vDepth*13.+t*2.7+sin(vWorld.x*21.-t*3.3)))*shore;
+  vec3 color=mix(depthColor,sky, .13+fresnel*.33+uVocal*.09);
+  color+=teal*(glint*(.23+uAir*.37)+foam*.56);
+  color+=vec3(.19,.74,.88)*foam*.34;
+  color+=mix(vec3(.12,.50,.72),vivid,.47)*glass*(.13+uDrive*.22);
+  color=mix(plate,color,.79);
+  float lip=1.-smoothstep(-.011,.016,-margin);
+  float horizon=smoothstep(.507,.554,y);
+  float alpha=lip*horizon*(.76+uDrive*.17);
+  gl_FragColor=vec4(color,alpha);
+}`;
+const layer=document.getElementById('sea3d');
+if(layer){
+ let renderer,scene,camera,mesh,unis,shore=[], phase=0, ready=false, initializing=false, failed=false, lastSize='', smoothBeat=0, hue=0, lastCamAspect=0;
+ const textureUrl=new URL('./honeyglass-shore.jpg',import.meta.url).href;
+ const dataUrl=new URL('./ocean-rig.json',import.meta.url).href;
+ const mag=window.matchMedia('(prefers-reduced-motion: reduce)');
+ function resize(){
+   const w=innerWidth,h=innerHeight,a=w/h;
+   if(!renderer||lastSize===w+'x'+h)return;
+   lastSize=w+'x'+h;
+   // Cap backing pixels on 4K and iPhone displays, without reducing the 2D layer.
+   renderer.setPixelRatio(Math.max(.5,Math.min(devicePixelRatio||1,1.35,1680/w,980/h)));
+   renderer.setSize(w,h,false);
+   renderer.getDrawingBufferSize(unis.uResolution.value);
+   if(a!==lastCamAspect){camera.aspect=a;camera.updateProjectionMatrix();unis.uWidth.value=a;lastCamAspect=a;}
+ }
+ async function init(){
+   if(initializing||failed||ready)return;
+   initializing=true;
+   try{
+     const rr=await fetch(dataUrl);if(!rr.ok)throw new Error('Coastline data unavailable');const rig=await rr.json();
+     if(rig.shore?.length!==49)throw new Error('Invalid coastline');
+     renderer=new THREE.WebGLRenderer({canvas:layer,alpha:true,antialias:false,powerPreference:'high-performance',precision:'highp'});
+     renderer.setClearColor(0,0);renderer.outputColorSpace=THREE.LinearSRGBColorSpace;
+     scene=new THREE.Scene();
+     camera=new THREE.PerspectiveCamera(rig.camera.fov,innerWidth/innerHeight,.7,250);
+     camera.position.fromArray(rig.camera.position);camera.lookAt(new THREE.Vector3().fromArray(rig.camera.target));
+     const plate=await new THREE.TextureLoader().loadAsync(textureUrl);
+     plate.colorSpace=THREE.NoColorSpace;plate.minFilter=THREE.LinearFilter;plate.magFilter=THREE.LinearFilter;plate.generateMipmaps=false;
+     const weights=[1,2,4,6,4,2,1];
+     shore=rig.shore.map((_,i)=>weights.reduce((acc,k,j)=>acc+k*rig.shore[Math.max(0,Math.min(48,i+j-3))],0)/20);
+     unis={uPlate:{value:plate},uShore:{value:Float32Array.from(shore)},uFov:{value:Math.tan(THREE.MathUtils.degToRad(rig.camera.fov/2))},uWidth:{value:innerWidth/innerHeight},uResolution:{value:new THREE.Vector2()},uPhase:{value:0},uBass:{value:0},uDrive:{value:0},uBeat:{value:0},uColor:{value:0},uVocal:{value:0},uAir:{value:0}};
+     const geometry=new THREE.PlaneGeometry(2,2,144,112);
+     const mat=new THREE.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,uniforms:unis,transparent:true,depthWrite:true,side:THREE.DoubleSide,forceSinglePass:true,toneMapped:false});
+     let shaderOK=true;renderer.debug.onShaderError=()=>{shaderOK=false;console.warn('Honeyglass shader unavailable; using the 2D fallback.')};
+     mesh=new THREE.Mesh(geometry,mat);mesh.frustumCulled=false;scene.add(mesh);
+     resize();renderer.compile(scene,camera);renderer.render(scene,camera);
+     if(!shaderOK)throw new Error('GPU shader unsupported');
+     ready=true;layer.dataset.renderer='threejs';
+   }catch(error){failed=true;ready=false;layer.hidden=true;layer.dataset.renderer='fallback';console.info('Honeyglass 2D fallback:',error.message)}
+   finally{initializing=false;}
+ }
+ layer.addEventListener('webglcontextlost',e=>{e.preventDefault();ready=false;failed=true;layer.hidden=true;layer.dataset.renderer='fallback'});
+ layer.addEventListener('webglcontextrestored',()=>{renderer?.dispose();mesh?.geometry.dispose();mesh?.material.dispose();unis?.uPlate.value.dispose();renderer=null;failed=false;lastSize='';init()});
+ window.HoneyglassOcean={
+   init, trackAudio,
+   coast(x){
+      if(!ready)return NaN;
+      const p=Math.max(0,Math.min(.99999,x))*48;
+      const a=Math.floor(p);
+      return shore[a]+(shore[a+1]-shore[a])*(p-a);
+   },
+   reset(){smoothBeat=0;},
+   show(enabled){if(!enabled)layer.hidden=true;else if(!mag.matches)init();},
+   frame(dt,energy,hit){
+     if(mag.matches){layer.hidden=true;return false;}
+     if(!ready){if(!failed)init();return false;}
+     resize();
+     phase=(phase+dt*(.78+energy.bass*.42+energy.volume*.33))%30000;
+     smoothBeat=Math.max(smoothBeat*Math.exp(-dt*7.1),hit||0);
+     hue=(hue+dt*(.026+energy.keys*.05+energy.guitar*.04))%1;
+     unis.uPhase.value=phase;unis.uBass.value=energy.bass;unis.uDrive.value=energy.volume;
+     unis.uBeat.value=smoothBeat;unis.uColor.value=hue;unis.uVocal.value=energy.vocals;unis.uAir.value=energy.treble;
+     layer.hidden=false;
+     renderer.render(scene,camera);
+     return true;
+   }
+ };
+}

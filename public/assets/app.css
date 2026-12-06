@@ -34,3 +34,6 @@ main{position:relative}
 #stemFields input{color:#cfe7fc;font-size:12px;min-width:0;width:100%}
 #stemDialog button{position:static;display:inline-block;opacity:1;margin:14px 6px 0 0;border-radius:50px;padding:9px 13px;background:#c9e9f6}
 @media(max-width:510px){#stemFields{grid-template-columns:1fr}}
+
+#sea3d{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+.party #fx{z-index:1}
