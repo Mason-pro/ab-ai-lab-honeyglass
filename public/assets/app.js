@@ -1,7 +1,13 @@
+import {createSky,easternTime,swellTrack} from './sky.mjs';
 import {boatPose,backingRatio,frameBudget} from './display.mjs';
 
 const $=s=>document.getElementById(s), ui=$('controls'), canvas=$('fx'), g=canvas.getContext('2d');
 const reduce=matchMedia('(prefers-reduced-motion: reduce)');
+const et=$('etClock');
+function refreshClock(){const now=new Date();et.dateTime=now.toISOString();et.textContent=easternTime(now);}
+refreshClock();setInterval(refreshClock,5000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshClock();});
+const sky=createSky($('partyMoon'),glow);
 const Audio=window.AudioContext||window.webkitAudioContext;
 let ctx, analyser, bins, stream, audio, url, loop, raf, hide, generation=0, mode=false, step=0, nextBeat=0;
 let trees=[],current='', w=0,h=0,dpr=1,quality=0,sampleBudget=frameBudget(),boatStart=null,reducedDrawn=false;
@@ -109,7 +115,7 @@ let lastFrame=0, slow={drums:0,bass:0,keys:0,guitar:0,vocals:0,volume:0,treble:0
 const tau=Math.PI*2,clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),rnd=(a,b)=>a+Math.random()*(b-a);
 function oceanReset(){
  lastFrame=0;clearMusic();wavePulse?.reset();window.HoneyglassOcean?.reset();cooldowns={};baselines={};Object.keys(slow).forEach(k=>slow[k]=0);
- beads=[];breakers=[];trees=[];honey=[];shorePhase=0;woodCount=0;
+ beads=[];breakers=[];trees=[];honey=[];shorePhase=0;woodCount=0;sky.reset();
 }
 function spectrum(a,b){
  if(!analyser||!bins)return 0;
@@ -147,8 +153,8 @@ function musicFrame(t,dt,m,stemMode){
 }
 function newSwell(t,force,period){
  // Same world-space packet is shared by the Three.js mesh, the visible lip, and spray.
- const x=.16+.68*(.5+.5*Math.sin(stagePhase*4.3+t*.328));
- const edge=coast(x);
+ const x=.44+.28*(.5+.5*Math.sin(stagePhase*4.3+t*.328));
+ const edge=coast(swellTrack(x,1));
  const end=clamp(4.15/Math.max(.11,edge-.5),8.8,30);
  const start=Math.min(103,end*(3.7+force*.6));
  waves.push({x,y:edge,t,force,span:.23+force*.24,start,end,duration:clamp(period?period*2.15:1.74-force*.55,.86,2.25),landed:false,phase:t*1.7});
@@ -158,22 +164,22 @@ function front(wave,t,x){
  const k=clamp((t-wave.t)/wave.duration), d=ease(wave.start,wave.end,k);
  const progression=clamp((1/d-1/wave.start)/(1/wave.end-1/wave.start));
  const shore=coast(x);
- return {k,d,progression,y:ease(.525+(shore-.525)*.085,shore-.004,progression)};
+ return {k,d,progression,x:swellTrack(wave.x,progression),y:ease(.525+(shore-.525)*.085,shore-.004,progression)};
 }
 function addDrumSplash(e,t){
  const n=Math.round(35+e.force*88);
  for(let i=0;i<n;i++){
-  const x=clamp(e.x+rnd(-e.span*.63,e.span*.63),.012,.988),y=coast(x)-rnd(.004,.018);
+  const x=clamp(e.landX+rnd(-e.span*.63,e.span*.63),.012,.988),y=coast(x)-rnd(.004,.018);
   const gain=(.46+e.force*.83);
-  beads.push({x,y,vx:rnd(-.10,.10),vy:-rnd(.055,.24)*gain,t:t+rnd(-.018,.038),ttl:rnd(.28,.94),radius:rnd(.55,2.1),gold:i%9===0});
+  beads.push({x,y,vx:rnd(-.038,.16),vy:-rnd(.055,.24)*gain,t:t+rnd(-.018,.038),ttl:rnd(.28,.94),radius:rnd(.55,2.1),gold:i%9===0});
  }
- for(let i=0;i<4;i++)shoreGlints.push({t:t+i*.046,x:clamp(e.x+rnd(-.12,.12)),a:e.force*(.45+i*.13)});
+ for(let i=0;i<4;i++)shoreGlints.push({t:t+i*.046,x:clamp(e.landX+rnd(-.12,.12)),a:e.force*(.45+i*.13)});
  if(beads.length>490)beads.splice(0,beads.length-490);
 }
 function seaPacketUniforms(t){
  return waves.filter(e=>!e.landed).slice(-6).map(e=>{
   const p=front(e,t,e.x);
-  return [p.d,e.force*Math.sin((.15+.85*p.k)*2.58),e.x,e.span];
+  return [p.d,e.force*Math.sin((.15+.85*p.k)*2.58),p.x,e.span];
  });
 }
 function drawMovingSurf(t,U,gpu){
@@ -183,8 +189,8 @@ function drawMovingSurf(t,U,gpu){
    const depth=1-((stagePhase*.29+j/10)%1);
    const approach=(Math.exp((1-depth)*3.4)-1)/(Math.exp(3.4)-1);
    g.beginPath();
-   for(let i=0;i<=64;i++){
-    const x=i/64,edge=coast(x),y=.522+(edge-.527)*approach+Math.sin(x*14+stagePhase*1.9+j*.43)*.011*approach;
+   for(let i=0;i<=48;i++){
+    const x=i/48,edge=coast(x),y=.522+(edge-.527)*approach+Math.sin(x*14+stagePhase*1.9+j*.43)*.011*approach;
     if(i===0)g.moveTo(0,y*h);else g.lineTo(w*x,y*h);
    }
    g.lineWidth=1.15+approach*2.7;
@@ -194,12 +200,13 @@ function drawMovingSurf(t,U,gpu){
  waves=waves.filter(e=>t-e.t<e.duration+.91);
  for(const e of waves){
   const b=front(e,t,e.x),a=clamp(1-(t-e.t-e.duration)*1.4);
-  if(!e.landed&&b.k>=.95){e.landed=true;addDrumSplash(e,t)}
-  const x0=clamp(e.x-e.span),x1=clamp(e.x+e.span), p=b.progression;
+  if(!e.landed&&b.k>=.95){e.landed=true;e.landX=b.x;addDrumSplash(e,t)}
+  const x0=clamp(b.x-e.span),x1=clamp(b.x+e.span), p=b.progression;
   const scale=(.0025+.026*p*p)*(.48+e.force*.89);
   const points=[];
-  for(let i=0;i<=64;i++){
-   const k=i/64,x=ease(x0,x1,k),f=front(e,t,x);
+  const segments=quality===2?36:52;
+  for(let i=0;i<=segments;i++){
+   const k=i/segments,x=ease(x0,x1,k),f=front(e,t,x);
    const cross=(Math.sin(k*13+e.phase)*.56+Math.sin(k*38+e.phase*.8)*.26+Math.sin(k*75+e.phase*1.8)*.18);
    const shore=coast(x),y=Math.min(shore+.005,f.y+cross*scale*Math.sin(k*Math.PI));
    points.push([x*w,y*h,k,cross]);
@@ -216,6 +223,22 @@ function drawMovingSurf(t,U,gpu){
   surf.addColorStop(.62,'rgba(142,239,248,'+(a*(.04+p*.37))+')');surf.addColorStop(1,'rgba(23,153,234,0)');
   g.fillStyle=surf;g.fill();
   // The near lip frays into pieces instead of reading like a drawn neon line.
+  const wash=t-e.t-e.duration+.09;
+  if(wash>0&&wash<.77){
+   const run=1-Math.exp(-wash*6.4), linger=Math.pow(1-wash/.77,1.42);
+   for(let j=0;j<3;j++){
+    const stretch=(.022+e.force*.080)*run*(1-j*.24);
+    g.beginPath();
+    for(let i=0;i<=25;i++){
+     const k=i/25, px=ease(x0,x1,k),pulse=Math.sin(Math.PI*k);
+     const y=coast(px)+stretch*(.22+.78*pulse)+.005*Math.sin(i*.91+e.phase+j)*pulse;
+     const x=px+stretch*.49*pulse;
+     if(i===0)g.moveTo(x*w,y*h);else g.lineTo(x*w,y*h);
+    }
+    g.lineWidth=U*(j===0?.0023:.0011);
+    g.strokeStyle='rgba(195,242,248,'+(linger*e.force*(.48-j*.105))+')';g.stroke();
+   }
+  }
   g.lineCap='round';g.lineWidth=U*(.0006+p*p*(.0022+e.force*.0019));
   for(let j=2;j<points.length-2;j+=2){
    const [x,y,k,c]=points[j],[nx,ny]=points[j+2];
@@ -349,7 +372,7 @@ function draw(ms){
  if(boatStart===null)boatStart=t;
  if(reduce.matches){
   window.HoneyglassOcean?.show(false);
-  if(!reducedDrawn){g.clearRect(0,0,w,h);drawParadeBoat(0,0,0);reducedDrawn=true;}
+  if(!reducedDrawn){sky.reset();g.clearRect(0,0,w,h);drawParadeBoat(0,0,0);reducedDrawn=true;}
   raf=requestAnimationFrame(draw);return;
  }
  reducedDrawn=false;
@@ -394,6 +417,7 @@ function draw(ms){
  const gpu=window.HoneyglassOcean?.frame(dt,levels,strike,seaPacketUniforms(t),quality)??false;
  g.globalCompositeOperation='screen';
  drawInstrumentWorld(t,dt,U);
+ sky.draw(g,w,h,t,dt,stageEnergy,playing,quality);
  drawMovingSurf(t,U,gpu);
  shoreGlints=shoreGlints.filter(p=>t-p.t<1.48).slice(-28);
  for(const p of shoreGlints){
@@ -420,7 +444,7 @@ function draw(ms){
 
 function toggle(){
   mode=!mode;document.body.classList.toggle('party',mode);$('party').setAttribute('aria-pressed',String(mode));$('party').textContent=mode?'Back to Lab':'Party Mode';
-  for(const id of ['mic','track','demo','stems','sensitivityWrap','status','fx'])$(id).hidden=!mode;
+  for(const id of ['mic','track','demo','stems','sensitivityWrap','status','fx','partyMoon'])$(id).hidden=!mode;
   ui.classList.toggle('setup',mode);reveal();
   if(mode){boatStart=null;reducedDrawn=false;window.HoneyglassOcean?.show(true);oceanReset();status('Choose a source. True instrument tracking uses synchronized stems.');raf=requestAnimationFrame(draw)}
   else{window.HoneyglassOcean?.show(false);cancelAnimationFrame(raf);stopSource();oceanReset();document.documentElement.style.removeProperty('--pulse')}
@@ -469,8 +493,8 @@ addEventListener('pagehide',()=>{if(mode){mode=false;cancelAnimationFrame(raf);s
 const stemSlots=[
  {id:'drums', label:'Drums', detail:'Foam, spray, breakers'},
  {id:'bass',label:'Bass',detail:'Swell and honey backwash'},
- {id:'keys',label:'Keys / synth',detail:'Birch and cedar'},
- {id:'guitar',label:'Guitar / other',detail:'Mangrove and willow'},
+ {id:'keys',label:'Keys / synth',detail:'Moving sky color and glass blooms'},
+ {id:'guitar',label:'Guitar / other',detail:'Tide rings and shoreline reeds'},
  {id:'vocals',label:'Vocals',detail:'Cloud ribbons and moonlight'}
 ];
 let stemMeters={}, stemReady=false, stemPlayers=[];

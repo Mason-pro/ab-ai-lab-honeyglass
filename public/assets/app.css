@@ -22,7 +22,7 @@ main{position:relative}
 #status{flex-basis:100%;text-align:center;font:13px Arial;color:#c0d8f1;margin:0}
 @media(pointer:coarse){#controls{opacity:1}}
 
-.party main{background:#080e22 center/100% 100% no-repeat url('honeyglass-shore.jpg')}
+.party main{background:#080e22 center/100% 100% no-repeat url('lagoon-night.jpg')}
 .party .identity{display:none}
 #stemDialog{position:fixed;z-index:5;width:min(620px,92vw);max-height:86vh;overflow:auto;padding:24px;border:1px solid #617ea2;border-radius:18px;background:#111a2b;color:#edf6ff;box-shadow:0 20px 95px #000b;text-align:left}
 #stemDialog::backdrop{background:#050a17bc}
@@ -43,3 +43,7 @@ main{position:relative}
 #sensitivityWrap output{min-width:34px;font-variant-numeric:tabular-nums}
 
 .party main::after{content:'';position:absolute;inset:0;z-index:2;pointer-events:none;opacity:.16;mix-blend-mode:soft-light;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.76' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.65'/%3E%3C/svg%3E");background-size:160px 160px}
+
+#etClock{position:absolute;top:max(1.15rem,env(safe-area-inset-top));left:max(1.2rem,env(safe-area-inset-left));z-index:3;color:#315269;font:600 clamp(.75rem,1.36vw,1.1rem)/1.2 Arial,sans-serif;letter-spacing:.085em;font-variant-numeric:tabular-nums}
+.party #etClock{color:#e4f6ff;text-shadow:0 2px 10px #031525}
+#partyMoon{position:absolute;z-index:2;left:72%;top:29.3%;width:min(11.4vh,12vw);width:min(13.1svh,18vw);transform:translate(-50%,-50%);opacity:.94;pointer-events:none;filter:drop-shadow(0 0 7px #71b7ff91)}

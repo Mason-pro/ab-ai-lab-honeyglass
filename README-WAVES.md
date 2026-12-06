@@ -17,3 +17,9 @@ Wave crests move toward lower world-space depth, with linked foamy fronts and sp
 Run `node tests/music.test.mjs` for quiet-hit detection, instrument independence, settling, and wave direction.
 
 The Tropical Chrome look uses a fresh Blender plate with jade islands and palms, textured skies, and a still logo moon. The distant holiday boat is drawn in the scene. Rebuild the lagoon plate with `blender -b --python blender/lagoon.py` and re-export the JPEG to `public/assets/honeyglass-shore.jpg`; the camera rig remains unchanged.
+
+The live lagoon adds Eastern Time in both modes, audio-reactive synth clouds and moon, lower-right breaking surf, and occasional dinosaurs and meteor showers driven by sustained musical energy and transients. Reduced motion keeps the lagoon still. To reproduce the lifted hill grade and isolated live moon from the Blender plate:
+
+```sh
+python blender/finish-plate.py public/assets/honeyglass-shore.jpg public/assets/lagoon-night.jpg public/assets/ab-ai-logo.png public/assets/ab-ai-moon.png
+```

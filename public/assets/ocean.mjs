@@ -12,12 +12,12 @@ varying float vDepth;
 float sea(vec2 p) {
   float x=p.x, z=p.y;
   // Positive temporal phase sends wave crests down in depth, toward the observer.
-  float a=sin(z*.80+x*.13+.38*sin(x*.43)+uPhase*1.83);
+  float a=sin(z*.80-x*.16+.38*sin(x*.43)+uPhase*1.83);
   float c=sin(z*1.43-x*.25+uPhase*2.19);
   float d=sin(z*2.37+x*.33+uPhase*3.12);
   float e=sin(z*3.9+x*1.55+uPhase*3.73);
   float unbroken=(a*.265+c*.116+d*.052+e*.016);
-  float ridge=pow(.5+.5*sin(z*.78+x*.12+uPhase*1.78),5.);
+  float ridge=pow(.5+.5*sin(z*.78-x*.17+uPhase*1.78),5.);
   float swellRamp=1./(1.+max(0.,z)*.015);
   float depth=z+11.;
   float screenX=.5+x/(2.*depth*uFov*uWidth);
@@ -104,7 +104,7 @@ void main(){
 const layer=document.getElementById('sea3d');
 if(layer){
  let renderer,scene,camera,mesh,unis,shore=[], phase=0, ready=false, initializing=false, failed=false, lastSize='', smoothBeat=0, hue=0, lastCamAspect=0;
- const textureUrl=new URL('./honeyglass-shore.jpg',import.meta.url).href;
+ const textureUrl=new URL('./lagoon-night.jpg',import.meta.url).href;
  const dataUrl=new URL('./ocean-rig.json',import.meta.url).href;
  const mag=window.matchMedia('(prefers-reduced-motion: reduce)');
  const seaLimits=[[1440,820],[1080,615],[800,455]];
