@@ -1,10 +1,16 @@
+import {boatPose,backingRatio,frameBudget} from './display.mjs';
 
 const $=s=>document.getElementById(s), ui=$('controls'), canvas=$('fx'), g=canvas.getContext('2d');
 const reduce=matchMedia('(prefers-reduced-motion: reduce)');
 const Audio=window.AudioContext||window.webkitAudioContext;
 let ctx, analyser, bins, stream, audio, url, loop, raf, hide, generation=0, mode=false, step=0, nextBeat=0;
-let trees=[],current='', w=0,h=0,dpr=1;
-function size(){dpr=Math.min(devicePixelRatio||1,2);w=innerWidth;h=innerHeight;canvas.width=w*dpr;canvas.height=h*dpr;g.setTransform(dpr,0,0,dpr,0,0)}
+let trees=[],current='', w=0,h=0,dpr=1,quality=0,sampleBudget=frameBudget(),boatStart=null,reducedDrawn=false;
+const fxLimits=[[1600,900],[1250,704],[960,540]];
+function size(){
+ w=innerWidth;h=innerHeight;dpr=backingRatio(w,h,devicePixelRatio,...fxLimits[quality]);
+ canvas.width=Math.max(1,Math.round(w*dpr));canvas.height=Math.max(1,Math.round(h*dpr));
+ g.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);reducedDrawn=false;
+}
 addEventListener('resize',size); size();
 function reveal(){ui.classList.add('reveal');clearTimeout(hide);hide=setTimeout(()=>ui.classList.remove('reveal'),4300)}
 function status(s){$('status').textContent=s}
@@ -279,14 +285,12 @@ function drawInstrumentWorld(t,dt,U){
   g.fillStyle=lens;g.fillRect(w*.12,y,w*.88,1+a*1.8);
  }
 }
-function drawParadeBoat(t,bass,air){
+function paintParadeBoat(g,phase){
  // Distant reconstruction from the owner's reference: low sportfish hull, stepped lighted tower,
  // tall starboard aerial, warm Santa, cyan trim and a rainbow hull string.
- const U=Math.min(w,h), scale=U*.00112, x=w*(.235+.065*Math.sin(t*.046)), y=h*(.545+.0038*Math.sin(stagePhase*1.64)+bass*.0037);
- g.save();g.translate(x,y);g.rotate(.036*Math.sin(stagePhase*.98));g.scale(scale,scale);
  g.globalCompositeOperation='source-over';g.globalAlpha=.99;
  g.fillStyle='#10172c';g.strokeStyle='#45598a';g.lineWidth=1.4;
- g.beginPath();g.moveTo(-74,-6);g.quadraticCurveTo(-25,-16,24,-11);g.quadraticCurveTo(53,-10,75,1);g.lineTo(62,11);g.quadraticCurveTo(28,16,-53,10);g.quadraticCurveTo(-65,5,-74,-6);g.fill();g.stroke();
+ g.beginPath();g.moveTo(-74,-6);g.quadraticCurveTo(-25,-16,24,-11);g.quadraticCurveTo(53,-10,75,1);g.lineTo(62,11);g.quadraticCurveTo(28,16,-53,10);g.quadraticCurveTo(-67,4,-74,-6);g.fill();g.stroke();
  g.fillStyle='#18213a';
  g.beginPath();g.moveTo(-26,-12);g.lineTo(-19,-30);g.lineTo(38,-30);g.lineTo(53,-13);g.closePath();g.fill();
  const frame=[[-24,-31],[5,-67],[24,-68],[43,-32],[-24,-31]];
@@ -295,7 +299,7 @@ function drawParadeBoat(t,bass,air){
  g.globalCompositeOperation='screen';
  const garland=(xa,ya,xb,yb,count,colors,size)=>{
   for(let i=0;i<count;i++){const f=i/(count-1),xx=ease(xa,xb,f),yy=ease(ya,yb,f)+Math.sin(f*Math.PI)*(xa< -60?-3:1),color=colors[i%colors.length];
-   g.shadowColor=color;g.shadowBlur=5+air*3;g.fillStyle=color;g.globalAlpha=.80+.19*Math.sin(t*1.5+i*1.1)**2;
+   g.shadowColor=color;g.shadowBlur=10;g.fillStyle=color;g.globalAlpha=.80+.19*Math.sin(phase+i*1.1)**2;
    g.beginPath();g.arc(xx,yy,size,0,tau);g.fill();
   }
  };
@@ -312,6 +316,25 @@ function drawParadeBoat(t,bass,air){
   const yy=-72-j*3.5,gx=13-j*.5,ww=9-j*1.5;
   g.strokeStyle=j%2?'#7bfddf':'#a0c6ff';g.lineWidth=1.8;g.beginPath();g.moveTo(gx-ww/2,yy);g.lineTo(gx+ww/2,yy);g.stroke();
  }
+}
+let boatArt;
+function drawParadeBoat(t,bass,air){
+ if(!boatArt){
+  // Bake the expensive individual bulb shadows once. Cross-fade two light patterns.
+  boatArt=[0,1.3].map(phase=>{
+   const sprite=document.createElement('canvas');sprite.width=352;sprite.height=304;
+   const brush=sprite.getContext('2d');brush.setTransform(2,0,0,2,176,254);
+   paintParadeBoat(brush,phase);return sprite;
+  });
+ }
+ const {x,facing,width}=boatPose(t);
+ const y=h*(.545+.0038*Math.sin(stagePhase*1.64)+bass*.0037);
+ const scale=Math.min(w,h)*.00112;
+ g.save();g.translate(x*w,y);g.rotate(.036*Math.sin(stagePhase*.98));g.scale(scale*facing,scale);
+ const flicker=(.5+.5*Math.sin(t*2.35))*(.15+air*.35);
+ g.drawImage(boatArt[0],-88*width,-127,176*width,152);
+ g.globalAlpha=flicker;g.drawImage(boatArt[1],-88*width,-127,176*width,152);g.globalAlpha=1;
+ g.scale(width,1);
  for(let i=0;i<22;i++){
   const xx=-66+i*6.1+Math.sin(t*1.9+i)*2,yy=14+(i%4)*1.4;
   g.strokeStyle=['rgba(72,164,238,.26)','rgba(230,88,218,.24)','rgba(116,225,157,.23)'][i%3];
@@ -322,7 +345,16 @@ function drawParadeBoat(t,bass,air){
 
 function draw(ms){
  if(!mode)return;
- const t=ms*.001,dt=clamp(t-lastFrame,.001,.065);lastFrame=t;
+ const t=ms*.001,elapsed=lastFrame?(t-lastFrame)*1000:0,dt=clamp(elapsed/1000,.001,.065);lastFrame=t;
+ if(boatStart===null)boatStart=t;
+ if(reduce.matches){
+  window.HoneyglassOcean?.show(false);
+  if(!reducedDrawn){g.clearRect(0,0,w,h);drawParadeBoat(0,0,0);reducedDrawn=true;}
+  raf=requestAnimationFrame(draw);return;
+ }
+ reducedDrawn=false;
+ const nextQuality=sampleBudget(elapsed);
+ if(nextQuality!==quality){quality=nextQuality;size();}
  if(analyser)analyser.getByteFrequencyData(bins);
  const k=spectrum(43,115), d=spectrum(115,235), lowMid=spectrum(235,840), mid=spectrum(840,2500), high=spectrum(2800,8500);
  const m=stemReady?meterStems():{drums:Math.max(k*.88,d*.73,high*.74),bass:k,keys:lowMid,guitar:mid,vocals:(lowMid+mid)*.43};
@@ -341,7 +373,6 @@ function draw(ms){
  if(pulse)m.volume=pulse.loud;
  for(const key of Object.keys(slow))slow[key]+=(m[key]-slow[key])*(1-Math.exp(-dt*(m[key]>slow[key]?16:4.5)));
  g.clearRect(0,0,w,h);
- if(reduce.matches){window.HoneyglassOcean?.show(false);drawParadeBoat(0,0,0);raf=requestAnimationFrame(draw);return;}
  const U=Math.min(w,h), playing=!!analyser;
  stageEnergy=musicFrame(t,dt,m,stemReady);
  const drums=stageEnergy.drums,bass=stageEnergy.bass,volume=stageEnergy.volume;
@@ -360,7 +391,7 @@ function draw(ms){
   newSwell(t,.15+volume.level*.33+bass.level*.34);cooldowns.ambient=t;
  }
  const levels=Object.fromEntries(Object.entries(stageEnergy).map(([k,v])=>[k,v.level]));
- const gpu=window.HoneyglassOcean?.frame(dt,levels,strike,seaPacketUniforms(t))??false;
+ const gpu=window.HoneyglassOcean?.frame(dt,levels,strike,seaPacketUniforms(t),quality)??false;
  g.globalCompositeOperation='screen';
  drawInstrumentWorld(t,dt,U);
  drawMovingSurf(t,U,gpu);
@@ -383,7 +414,7 @@ function draw(ms){
  g.globalCompositeOperation='source-over';
  trees=trees.filter(q=>t-q.t<22);
  for(const tree of trees)drawTree(tree,t,dt,stageEnergy[tree.part].level);
- drawParadeBoat(t,stageEnergy.bass.level,stageEnergy.treble.level);
+ drawParadeBoat(t-boatStart,stageEnergy.bass.level,stageEnergy.treble.level);
  raf=requestAnimationFrame(draw);
 }
 
@@ -391,7 +422,7 @@ function toggle(){
   mode=!mode;document.body.classList.toggle('party',mode);$('party').setAttribute('aria-pressed',String(mode));$('party').textContent=mode?'Back to Lab':'Party Mode';
   for(const id of ['mic','track','demo','stems','sensitivityWrap','status','fx'])$(id).hidden=!mode;
   ui.classList.toggle('setup',mode);reveal();
-  if(mode){window.HoneyglassOcean?.show(true);oceanReset();status('Choose a source. True instrument tracking uses synchronized stems.');raf=requestAnimationFrame(draw)}
+  if(mode){boatStart=null;reducedDrawn=false;window.HoneyglassOcean?.show(true);oceanReset();status('Choose a source. True instrument tracking uses synchronized stems.');raf=requestAnimationFrame(draw)}
   else{window.HoneyglassOcean?.show(false);cancelAnimationFrame(raf);stopSource();oceanReset();document.documentElement.style.removeProperty('--pulse')}
 }
 async function select(kind,file){

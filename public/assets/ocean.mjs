@@ -1,3 +1,4 @@
+import {backingRatio} from './display.mjs';
 import * as THREE from './vendor/three.module.min.js';
 import {trackAudio} from './pulse.mjs';
 import {createMusicMeter} from './music.mjs';
@@ -106,13 +107,17 @@ if(layer){
  const textureUrl=new URL('./honeyglass-shore.jpg',import.meta.url).href;
  const dataUrl=new URL('./ocean-rig.json',import.meta.url).href;
  const mag=window.matchMedia('(prefers-reduced-motion: reduce)');
- function resize(){
-   const w=innerWidth,h=innerHeight,a=w/h;
-   if(!renderer||lastSize===w+'x'+h)return;
-   lastSize=w+'x'+h;
-   // Cap backing pixels on 4K and iPhone displays, without reducing the 2D layer.
-   renderer.setPixelRatio(Math.max(.5,Math.min(devicePixelRatio||1,1.35,1600/w,930/h)));
+ const seaLimits=[[1440,820],[1080,615],[800,455]];
+ function resize(tier=0){
+   const w=innerWidth,h=innerHeight,a=w/h,ratio=backingRatio(w,h,devicePixelRatio,...seaLimits[tier]);
+   const sizeKey=w+'x'+h+'@'+ratio;
+   if(!renderer||lastSize===sizeKey)return;
+   lastSize=sizeKey;
+   renderer.setPixelRatio(ratio);
    renderer.setSize(w,h,false);
+   // The fragment shader never draws above the horizon; avoid shading that half.
+   renderer.setScissor(0,0,w,Math.ceil(h*.50));
+   renderer.setScissorTest(true);
    renderer.getDrawingBufferSize(unis.uResolution.value);
    if(a!==lastCamAspect){camera.aspect=a;camera.updateProjectionMatrix();unis.uWidth.value=a;lastCamAspect=a;}
  }
@@ -132,7 +137,7 @@ if(layer){
      const weights=[1,2,4,6,4,2,1];
      shore=rig.shore.map((_,i)=>weights.reduce((acc,k,j)=>acc+k*rig.shore[Math.max(0,Math.min(48,i+j-3))],0)/20);
      unis={uPlate:{value:plate},uShore:{value:Float32Array.from(shore)},uFov:{value:Math.tan(THREE.MathUtils.degToRad(rig.camera.fov/2))},uWidth:{value:innerWidth/innerHeight},uResolution:{value:new THREE.Vector2()},uPhase:{value:0},uBass:{value:0},uDrive:{value:0},uBeat:{value:0},uColor:{value:0},uVocal:{value:0},uAir:{value:0},uPackets:{value:Array.from({length:6},()=>new THREE.Vector4(0,0,0,1))}};
-     const geometry=new THREE.PlaneGeometry(2,2,124,92);
+     const geometry=new THREE.PlaneGeometry(2,2,100,78);
      const mat=new THREE.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,uniforms:unis,transparent:true,depthWrite:true,side:THREE.DoubleSide,forceSinglePass:true,toneMapped:false});
      let shaderOK=true;renderer.debug.onShaderError=()=>{shaderOK=false;console.warn('Honeyglass shader unavailable; using the 2D fallback.')};
      mesh=new THREE.Mesh(geometry,mat);mesh.frustumCulled=false;scene.add(mesh);
@@ -154,10 +159,10 @@ if(layer){
    },
    reset(){smoothBeat=0;},
    show(enabled){if(!enabled)layer.hidden=true;else if(!mag.matches)init();},
-   frame(dt,energy,hit,packets=[]){
+   frame(dt,energy,hit,packets=[],tier=0){
      if(mag.matches){layer.hidden=true;return false;}
      if(!ready){if(!failed)init();return false;}
-     resize();
+     resize(tier);
      phase=(phase+dt*(.78+energy.bass*.42+energy.volume*.33))%30000;
      smoothBeat=Math.max(smoothBeat*Math.exp(-dt*7.1),hit||0);
      hue=(hue+dt*(.026+energy.keys*.05+energy.guitar*.04))%1;
