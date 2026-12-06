@@ -16,4 +16,4 @@ Wave crests move toward lower world-space depth, with linked foamy fronts and sp
 
 Run `node tests/music.test.mjs` for quiet-hit detection, instrument independence, settling, and wave direction.
 
-The Tropical Chrome look uses a fresh Blender plate with jade islands and palms, textured skies, and a still logo moon. The reactive chrome sculpture and the distant holiday boat are drawn in the scene. Rebuild the lagoon plate with `blender -b --python blender/lagoon.py` and re-export the JPEG to `public/assets/honeyglass-shore.jpg`; the camera rig remains unchanged.
+The Tropical Chrome look uses a fresh Blender plate with jade islands and palms, textured skies, and a still logo moon. The distant holiday boat is drawn in the scene. Rebuild the lagoon plate with `blender -b --python blender/lagoon.py` and re-export the JPEG to `public/assets/honeyglass-shore.jpg`; the camera rig remains unchanged.

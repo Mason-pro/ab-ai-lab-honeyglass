@@ -279,33 +279,6 @@ function drawInstrumentWorld(t,dt,U){
   g.fillStyle=lens;g.fillRect(w*.12,y,w*.88,1+a*1.8);
  }
 }
-function chromeReef(t,synth,volume,air){
- // Mirrored liquid object built from paths, not sampled from the reference image.
- const U=Math.min(w,h),S=U*.0020, x=w*.62, y=h*(.79+.006*Math.sin(stagePhase*.83));
- const stretch=(.85+synth*.27+volume*.10),bend=Math.sin(t*.66)*4+synth*8;
- g.save();g.translate(x,y);g.scale(S,S*stretch);g.rotate(.012*Math.sin(t*.63));g.globalCompositeOperation='source-over';
- g.fillStyle='rgba(20,26,21,.25)';g.beginPath();g.ellipse(0,19,52,6,0,0,tau);g.fill();
- const chrome=g.createLinearGradient(-48,-45,53,-22);
- chrome.addColorStop(0,'#172831');chrome.addColorStop(.11,'#7fcbc4');chrome.addColorStop(.23,'#f9eed1');chrome.addColorStop(.32,'#b3c3a6');
- chrome.addColorStop(.45,'#29382e');chrome.addColorStop(.55,'#101c25');chrome.addColorStop(.64,'#b4795d');chrome.addColorStop(.76,'#f4c89e');chrome.addColorStop(.91,'#375e64');chrome.addColorStop(1,'#e8f4d9');
- g.beginPath();
- g.moveTo(-53,-90-bend*.3);g.bezierCurveTo(-9,-103,47,-89+bend*.7,63,-74+bend);
- g.bezierCurveTo(77,-59+bend,35,-57,13,-43);
- g.bezierCurveTo(-5,-32,-3,-15,2,2);
- g.bezierCurveTo(11,8,52,7,47,15);
- g.bezierCurveTo(42,24,-37,23,-47,16);
- g.bezierCurveTo(-60,8,-18,6,-10,0);
- g.bezierCurveTo(-4,-20,-14,-39,-27,-57);
- g.bezierCurveTo(-38,-72,-44,-80,-53,-90-bend*.3);
- g.closePath();g.fillStyle=chrome;g.fill();g.lineWidth=.9+air*.46;g.strokeStyle='#f0ecc9a5';g.stroke();
- g.beginPath();g.moveTo(-48,-88-bend*.3);g.bezierCurveTo(-17,-82,37,-76,57,-66+bend);g.bezierCurveTo(41,-65,12,-63,1,-47);g.bezierCurveTo(-4,-35,-5,-20,-4,5);
- const shine=g.createLinearGradient(-51,-86,12,8);
- shine.addColorStop(0,'rgba(247,255,225,.92)');shine.addColorStop(.35,'rgba(255,217,179,.27)');shine.addColorStop(.72,'rgba(230,249,229,.85)');shine.addColorStop(1,'rgba(121,187,181,.30)');
- g.lineWidth=1.65;g.strokeStyle=shine;g.stroke();
- g.beginPath();g.ellipse(-1,15,42,4,-.020,0,tau);g.strokeStyle='rgba(225,249,220,.53)';g.lineWidth=.9;g.stroke();
- g.restore();
-}
-
 function drawParadeBoat(t,bass,air){
  // Distant reconstruction from the owner's reference: low sportfish hull, stepped lighted tower,
  // tall starboard aerial, warm Santa, cyan trim and a rainbow hull string.
@@ -368,7 +341,7 @@ function draw(ms){
  if(pulse)m.volume=pulse.loud;
  for(const key of Object.keys(slow))slow[key]+=(m[key]-slow[key])*(1-Math.exp(-dt*(m[key]>slow[key]?16:4.5)));
  g.clearRect(0,0,w,h);
- if(reduce.matches){window.HoneyglassOcean?.show(false);drawParadeBoat(0,0,0);chromeReef(0,0,0,0);raf=requestAnimationFrame(draw);return;}
+ if(reduce.matches){window.HoneyglassOcean?.show(false);drawParadeBoat(0,0,0);raf=requestAnimationFrame(draw);return;}
  const U=Math.min(w,h), playing=!!analyser;
  stageEnergy=musicFrame(t,dt,m,stemReady);
  const drums=stageEnergy.drums,bass=stageEnergy.bass,volume=stageEnergy.volume;
@@ -411,7 +384,6 @@ function draw(ms){
  trees=trees.filter(q=>t-q.t<22);
  for(const tree of trees)drawTree(tree,t,dt,stageEnergy[tree.part].level);
  drawParadeBoat(t,stageEnergy.bass.level,stageEnergy.treble.level);
- chromeReef(t,stageEnergy.keys.level,volume.level,stageEnergy.treble.level);
  raf=requestAnimationFrame(draw);
 }
 
