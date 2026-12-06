@@ -27,3 +27,9 @@ test('fish follows a launch-to-landing arc and stays inside water',()=>{
   assert.ok(Math.abs(land.y-e.y1)<1e-9&&Math.abs(land.x-e.x1)<1e-9);
  }
 });
+test('bright claps select a cooler, higher-frequency hue than lower snares',async()=>{
+ const {fishHue}=await import('../public/assets/fish.mjs');
+ const low=fishHue({mid:.50,high:.22}),high=fishHue({mid:.22,high:.53});
+ assert.ok(high-low>115);
+ assert.notEqual(fishHue({mid:.45,high:.45},0),fishHue({mid:.45,high:.45},1));
+});

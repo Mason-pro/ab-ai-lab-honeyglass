@@ -178,70 +178,30 @@ function seaPacketUniforms(t){
  });
 }
 function drawMovingSurf(t,U,gpu){
- if(!gpu){
-  // The spacing opens as water moves toward the camera, even without WebGL.
-  for(let j=0;j<10;j++){
-   const depth=1-((stagePhase*.29+j/10)%1);
-   const approach=(Math.exp((1-depth)*3.4)-1)/(Math.exp(3.4)-1);
-   g.beginPath();
-   for(let i=0;i<=48;i++){
-    const x=i/48,edge=coast(x),y=.522+(edge-.527)*approach+Math.sin(x*14+stagePhase*1.9+j*.43)*.011*approach;
-    if(i===0)g.moveTo(0,y*h);else g.lineTo(w*x,y*h);
-   }
-   g.lineWidth=1.15+approach*2.7;
-   g.strokeStyle='rgba(135,226,255,'+(.07+approach*.18+stageEnergy.bass.level*.12)+')';g.stroke();
-  }
- }
+ // The shader owns the surface and its foam. The fallback uses the same
+ // widening wave spacing, with faint broken crests instead of duplicate bands.
  waves=waves.filter(e=>t-e.t<e.duration+.91);
  for(const e of waves){
-  const b=front(e,t,e.x),a=clamp(1-(t-e.t-e.duration)*1.4);
-  if(!e.landed&&b.k>=.95){e.landed=true;lightBreak(e,t,b.x)}
-  const x0=clamp(b.x-e.span),x1=clamp(b.x+e.span), p=b.progression;
-  const scale=(.0025+.026*p*p)*(.48+e.force*.89);
-  const points=[];
-  const segments=quality===2?36:52;
-  for(let i=0;i<=segments;i++){
-   const k=i/segments,x=ease(x0,x1,k),f=front(e,t,x);
-   const cross=(Math.sin(k*13+e.phase)*.56+Math.sin(k*38+e.phase*.8)*.26+Math.sin(k*75+e.phase*1.8)*.18);
-   const shore=coast(x),y=Math.min(shore+.005,f.y+cross*scale*Math.sin(k*Math.PI));
-   points.push([x*w,y*h,k,cross]);
-  }
+  const b=front(e,t,e.x);
+  if(!e.landed&&b.k>=.95){e.landed=true;if(!gpu)lightBreak(e,t,b.x);}
+ }
+ if(gpu)return;
+ const bass=stageEnergy.bass.level, power=stageEnergy.volume.level;
+ for(let j=0;j<7;j++){
+  const age=(stagePhase*.243+j/7)%1, approach=age*age*(1.2-.2*age);
+  const opacity=Math.sin(age*Math.PI)*(.035+bass*.086+power*.032);
+  const tint=g.createLinearGradient(0,0,w,0);
+  tint.addColorStop(0,'rgba(99,213,221,0)');
+  tint.addColorStop(.46,'rgba(128,222,232,'+opacity*.53+')');
+  tint.addColorStop(.79,'rgba(183,246,244,'+opacity+')');
+  tint.addColorStop(1,'rgba(99,213,221,0)');
+  g.strokeStyle=tint;g.lineCap='round';g.lineWidth=U*(.001+age*.0041);
   g.beginPath();
-  for(const [x,y] of points)g.lineTo(x,y);
-  for(let i=points.length-1;i>=0;i--){
-   const [x,y,k,c]=points[i], lip=(.009+e.force*.019)*(p*p)*h*Math.sin(k*Math.PI);
-   g.lineTo(x,y-lip*(.62+c*.23));
+  for(let i=0;i<=54;i++){
+   const x=i/54,y=ease(.524,coast(x)+.005,approach)+(Math.sin(x*14-stagePhase+j)*.009+Math.sin(x*34+j+stagePhase*1.3)*.0028)*approach;
+   if(i===0)g.moveTo(x*w,y*h);else g.lineTo(x*w,y*h);
   }
-  g.closePath();
-  const surf=g.createLinearGradient(x0*w,0,x1*w,0);
-  surf.addColorStop(0,'rgba(23,153,234,0)');surf.addColorStop(.38,'rgba(74,183,245,'+(a*(.06+p*.28))+')');
-  surf.addColorStop(.62,'rgba(142,239,248,'+(a*(.04+p*.37))+')');surf.addColorStop(1,'rgba(23,153,234,0)');
-  g.fillStyle=surf;g.fill();
-  // The near lip frays into pieces instead of reading like a drawn neon line.
-  const wash=t-e.t-e.duration+.09;
-  if(wash>0&&wash<.77){
-   const run=1-Math.exp(-wash*6.4), linger=Math.pow(1-wash/.77,1.42);
-   for(let j=0;j<3;j++){
-    const stretch=(.022+e.force*.080)*run*(1-j*.24);
-    g.beginPath();
-    for(let i=0;i<=25;i++){
-     const k=i/25, px=ease(x0,x1,k),pulse=Math.sin(Math.PI*k);
-     const y=coast(px)+stretch*(.22+.78*pulse)+.005*Math.sin(i*.91+e.phase+j)*pulse;
-     const x=px+stretch*.49*pulse;
-     if(i===0)g.moveTo(x*w,y*h);else g.lineTo(x*w,y*h);
-    }
-    g.lineWidth=U*(j===0?.0023:.0011);
-    g.strokeStyle='rgba(195,242,248,'+(linger*e.force*(.48-j*.105))+')';g.stroke();
-   }
-  }
-  g.lineCap='round';g.lineWidth=U*(.0006+p*p*(.0022+e.force*.0019));
-  for(let j=2;j<points.length-2;j+=2){
-   const [x,y,k,c]=points[j],[nx,ny]=points[j+2];
-   const vary=.20+.80*clamp(.60+c*.41+.28*Math.sin(j*2.3+e.phase-t*7.2));
-   const alpha=a*clamp((p-.17)*1.38)*Math.sin(k*Math.PI)*vary;
-   if(alpha<.03)continue;
-   g.strokeStyle='rgba(203,249,255,'+alpha+')';g.beginPath();g.moveTo(x,y);g.lineTo(nx,ny);g.stroke();
-  }
+  g.stroke();
  }
 }
 function drawInstrumentWorld(t,dt,U){
@@ -400,7 +360,7 @@ function draw(ms){
   const intensity=clamp(.18+volume.level*.25+bass.level*.26+strike*.48);
   newSwell(t,intensity,pulse?.period);
   const e=waves.at(-1);
-  shoreGlints.push({x:e.x,t,a:strike*.43});
+  shoreGlints.push({x:e.x,t,a:strike*.16});
  }
  if(bass.hit>.40&&t-(cooldowns.softWave??-99)>.64&&!waves.some(e=>t-e.t<.22)){
   newSwell(t,.22+bass.hit*.54,pulse?.period);cooldowns.softWave=t;
@@ -409,6 +369,11 @@ function draw(ms){
   newSwell(t,.15+volume.level*.33+bass.level*.34);cooldowns.ambient=t;
  }
  const levels=Object.fromEntries(Object.entries(stageEnergy).map(([k,v])=>[k,v.level]));
+ // A rolling swell wets the sand when it reaches shore, not when it first starts offshore.
+ levels.wash=waves.reduce((value,e)=>{
+  const arrival=(t-e.t-e.duration+.055)/.24;
+  return Math.max(value,e.force*Math.exp(-arrival*arrival));
+ },0);
  const gpu=window.HoneyglassOcean?.frame(dt,levels,strike,seaPacketUniforms(t),quality)??false;
  g.globalCompositeOperation='screen';
  drawInstrumentWorld(t,dt,U);
