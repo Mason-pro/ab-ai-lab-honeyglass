@@ -10,3 +10,10 @@ The stadium-sized water surface is a vertex-displaced Three.js mesh. The shoreli
 - **Fallback:** browsers without WebGL 2 retain the 2D wave effects; Reduced Motion leaves the still Blender scene and audio controls intact.
 
 Run `node tests/pulse.test.mjs` to exercise cadence and smoothing; serve `public/` to test the display in a modern browser. The microphone and music are processed on-device. Stems must start together. A room mic or full mix is a frequency approximation, not source separation.
+
+## Shoreward surf
+Wave crests move toward lower world-space depth, with linked foamy fronts and spray at the Blender shoreline. The response slider scales visual sensitivity only. In stem mode drums launch breakers, bass swells the water, vocals breathe in the clouds, guitar plucks send rings, and keys open glass blooms. The holiday boat is drawn from the provided visual reference; the original photo is not bundled.
+
+Run `node tests/music.test.mjs` for quiet-hit detection, instrument independence, settling, and wave direction.
+
+The Tropical Chrome look uses a fresh Blender plate with jade islands and palms, textured skies, and a still logo moon. The reactive chrome sculpture and the distant holiday boat are drawn in the scene. Rebuild the lagoon plate with `blender -b --python blender/lagoon.py` and re-export the JPEG to `public/assets/honeyglass-shore.jpg`; the camera rig remains unchanged.

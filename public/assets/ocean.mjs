@@ -1,21 +1,35 @@
 import * as THREE from './vendor/three.module.min.js';
 import {trackAudio} from './pulse.mjs';
+import {createMusicMeter} from './music.mjs';
 
 const vertex=`
 uniform float uPhase,uBass,uDrive,uBeat,uWidth,uFov;
+uniform vec4 uPackets[6];
 varying vec3 vWorld;
 varying vec3 vNormalSea;
 varying float vDepth;
 float sea(vec2 p) {
   float x=p.x, z=p.y;
-  float a=sin(z*.94+x*.30+.35*sin(x*.7)-uPhase*1.53);
-  float c=sin(z*1.68-x*.65-uPhase*1.24);
-  float d=sin(z*2.54+x*.46-uPhase*2.22);
-  float e=sin(z*3.8+x*2.1-uPhase*2.78);
-  float swell=(a*.28+c*.155+d*.09+e*.038);
-  float ridge=pow(.5+.5*sin(z*.63+x*.135-uPhase*1.18),4.);
-  float swellRamp=1./(1.+max(0.,z)*.018);
-  return (swell*(.66+uDrive*.80)+ridge*(.09+uBass*.70+uBeat*.31))*swellRamp;
+  // Positive temporal phase sends wave crests down in depth, toward the observer.
+  float a=sin(z*.80+x*.13+.38*sin(x*.43)+uPhase*1.83);
+  float c=sin(z*1.43-x*.25+uPhase*2.19);
+  float d=sin(z*2.37+x*.33+uPhase*3.12);
+  float e=sin(z*3.9+x*1.55+uPhase*3.73);
+  float unbroken=(a*.265+c*.116+d*.052+e*.016);
+  float ridge=pow(.5+.5*sin(z*.78+x*.12+uPhase*1.78),5.);
+  float swellRamp=1./(1.+max(0.,z)*.015);
+  float depth=z+11.;
+  float screenX=.5+x/(2.*depth*uFov*uWidth);
+  float pulse=0.;
+  for(int i=0;i<6;i++){
+    vec4 f=uPackets[i];
+    if(f.y<.001) continue;
+    float delta=(depth-f.x)/(1.18+f.x*.018);
+    float profile=exp(-delta*delta*1.9)-.23*exp(-(delta-1.05)*(delta-1.05)*1.25);
+    float across=(screenX-f.z)/max(.001,f.w);
+    pulse+=profile*f.y*exp(-across*across*1.40);
+  }
+  return (unbroken*(.73+uDrive*.76)+ridge*(.08+uBass*.61))*swellRamp+clamp(pulse,-.27,.90)*.63;
 }
 void main(){
   float depth=1.25+pow(uv.y,2.55)*198.;
@@ -48,12 +62,14 @@ void main(){
   vec2 uv=gl_FragCoord.xy/uResolution;
   float y=1.-uv.y;
   float edge=shoreline(uv.x);
-  if(y>edge+.014||y<.501) discard;
+  if(y>edge+.014||y<.518) discard;
   float margin=edge-y;
   float t=uPhase;
   vec3 n=normalize(vNormalSea);
-  float waves=sin(vWorld.x*2.4+vDepth*4.5-t*2.0)*.45+sin(vWorld.x*3.8-vDepth*7.8-t*2.7)*.24;
-  n=normalize(n+vec3(waves*.085,0.,sin(vWorld.x*5.5+vDepth*5.-t*2.9)*.059));
+  float rip1=sin(vWorld.x*1.28+vDepth*2.1+t*2.4+1.8*sin(vWorld.x*.64+vDepth*.62));
+  float rip2=sin(vWorld.x*2.25-vDepth*3.7-t*2.9+1.1*sin(vWorld.x*1.04-vDepth*.32));
+  float waves=rip1*.29+rip2*.16;
+  n=normalize(n+vec3(waves*.032,0.,sin(vWorld.x*5.5+vDepth*5.-t*2.9)*.018));
   vec3 V=normalize(cameraPosition-vWorld);
   float fresnel=pow(1.-max(0.,dot(n,V)),4.);
   vec2 warp=vec2(n.x*.013,n.z*.012)*(1.+uBass*1.3)*(1.-smoothstep(36.,118.,vDepth));
@@ -61,24 +77,26 @@ void main(){
   vec3 plate=texture2D(uPlate,texuv).rgb;
   vec2 skyUV=vec2(clamp(uv.x+n.x*.22,0.,1.),min(.96,.53+abs(n.z)*.20+fresnel*.12));
   vec3 sky=texture2D(uPlate,skyUV).rgb;
-  vec3 depthColor=mix(vec3(.009,.025,.12),vec3(.015,.13,.20),clamp((n.y-.5)*.8,0.,1.));
+  vec3 depthColor=mix(vec3(.014,.043,.036),vec3(.025,.15,.128),clamp((n.y-.5)*.8,0.,1.));
   vec3 vivid=spectrum(uColor+vDepth*.043+vWorld.x*.079+t*.029);
-  vec3 teal=mix(vec3(.035,.65,.68),vivid,.35+uDrive*.42);
+  vec3 teal=mix(vec3(.09,.60,.53),vivid,.26+uDrive*.32);
   vec3 moon=normalize(vec3(.32,.19,-1.));
   float glint=pow(max(0.,dot(n,normalize(V+moon))),36.);
   float ridge=vWorld.y*(.95+uDrive*.38)+abs(n.z)*.21+.040*waves;
   float cap=smoothstep(.28,.58,ridge)*(1.-smoothstep(27.,105.,vDepth));
-  float foamGrain=.62+.38*sin(vWorld.x*16.+vDepth*22.+sin(vWorld.x*13.-t*1.3)*2.5);
+  float c1=sin(vWorld.x*3.3+vDepth*6.9 + 2.9*sin(vWorld.x*.84+vDepth*2.2+t*1.1));
+  float c2=sin(vWorld.x*5.5-vDepth*8.6+t*2.2+1.7*sin(vWorld.x*1.81));
+  float foamGrain=.71+.29*smoothstep(-.65,.6,c1*.68+c2*.32);
   float foam=cap*foamGrain*(.32+uBeat*.31+uDrive*.45);
   float shore=exp(-abs(margin-(.006+uBass*.009))*90.)*smoothstep(.004,.012,margin);
   float glass=(.5+.5*sin(vWorld.x*14.+vDepth*13.+t*2.7+sin(vWorld.x*21.-t*3.3)))*shore;
   vec3 color=mix(depthColor,sky, .13+fresnel*.33+uVocal*.09);
   color+=teal*(glint*(.23+uAir*.37)+foam*.56);
-  color+=vec3(.19,.74,.88)*foam*.34;
+  color+=vec3(.31,.71,.71)*foam*.34;
   color+=mix(vec3(.12,.50,.72),vivid,.47)*glass*(.13+uDrive*.22);
-  color=mix(plate,color,.79);
+  color=mix(plate,color,.71);
   float lip=1.-smoothstep(-.011,.016,-margin);
-  float horizon=smoothstep(.507,.554,y);
+  float horizon=smoothstep(.518,.571,y);
   float alpha=lip*horizon*(.76+uDrive*.17);
   gl_FragColor=vec4(color,alpha);
 }`;
@@ -93,7 +111,7 @@ if(layer){
    if(!renderer||lastSize===w+'x'+h)return;
    lastSize=w+'x'+h;
    // Cap backing pixels on 4K and iPhone displays, without reducing the 2D layer.
-   renderer.setPixelRatio(Math.max(.5,Math.min(devicePixelRatio||1,1.35,1680/w,980/h)));
+   renderer.setPixelRatio(Math.max(.5,Math.min(devicePixelRatio||1,1.35,1600/w,930/h)));
    renderer.setSize(w,h,false);
    renderer.getDrawingBufferSize(unis.uResolution.value);
    if(a!==lastCamAspect){camera.aspect=a;camera.updateProjectionMatrix();unis.uWidth.value=a;lastCamAspect=a;}
@@ -113,8 +131,8 @@ if(layer){
      plate.colorSpace=THREE.NoColorSpace;plate.minFilter=THREE.LinearFilter;plate.magFilter=THREE.LinearFilter;plate.generateMipmaps=false;
      const weights=[1,2,4,6,4,2,1];
      shore=rig.shore.map((_,i)=>weights.reduce((acc,k,j)=>acc+k*rig.shore[Math.max(0,Math.min(48,i+j-3))],0)/20);
-     unis={uPlate:{value:plate},uShore:{value:Float32Array.from(shore)},uFov:{value:Math.tan(THREE.MathUtils.degToRad(rig.camera.fov/2))},uWidth:{value:innerWidth/innerHeight},uResolution:{value:new THREE.Vector2()},uPhase:{value:0},uBass:{value:0},uDrive:{value:0},uBeat:{value:0},uColor:{value:0},uVocal:{value:0},uAir:{value:0}};
-     const geometry=new THREE.PlaneGeometry(2,2,144,112);
+     unis={uPlate:{value:plate},uShore:{value:Float32Array.from(shore)},uFov:{value:Math.tan(THREE.MathUtils.degToRad(rig.camera.fov/2))},uWidth:{value:innerWidth/innerHeight},uResolution:{value:new THREE.Vector2()},uPhase:{value:0},uBass:{value:0},uDrive:{value:0},uBeat:{value:0},uColor:{value:0},uVocal:{value:0},uAir:{value:0},uPackets:{value:Array.from({length:6},()=>new THREE.Vector4(0,0,0,1))}};
+     const geometry=new THREE.PlaneGeometry(2,2,124,92);
      const mat=new THREE.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,uniforms:unis,transparent:true,depthWrite:true,side:THREE.DoubleSide,forceSinglePass:true,toneMapped:false});
      let shaderOK=true;renderer.debug.onShaderError=()=>{shaderOK=false;console.warn('Honeyglass shader unavailable; using the 2D fallback.')};
      mesh=new THREE.Mesh(geometry,mat);mesh.frustumCulled=false;scene.add(mesh);
@@ -127,7 +145,7 @@ if(layer){
  layer.addEventListener('webglcontextlost',e=>{e.preventDefault();ready=false;failed=true;layer.hidden=true;layer.dataset.renderer='fallback'});
  layer.addEventListener('webglcontextrestored',()=>{renderer?.dispose();mesh?.geometry.dispose();mesh?.material.dispose();unis?.uPlate.value.dispose();renderer=null;failed=false;lastSize='';init()});
  window.HoneyglassOcean={
-   init, trackAudio,
+   init, trackAudio, createMusicMeter,
    coast(x){
       if(!ready)return NaN;
       const p=Math.max(0,Math.min(.99999,x))*48;
@@ -136,13 +154,18 @@ if(layer){
    },
    reset(){smoothBeat=0;},
    show(enabled){if(!enabled)layer.hidden=true;else if(!mag.matches)init();},
-   frame(dt,energy,hit){
+   frame(dt,energy,hit,packets=[]){
      if(mag.matches){layer.hidden=true;return false;}
      if(!ready){if(!failed)init();return false;}
      resize();
      phase=(phase+dt*(.78+energy.bass*.42+energy.volume*.33))%30000;
      smoothBeat=Math.max(smoothBeat*Math.exp(-dt*7.1),hit||0);
      hue=(hue+dt*(.026+energy.keys*.05+energy.guitar*.04))%1;
+     for(let i=0;i<6;i++){
+       const pack=packets[i];
+       if(pack)unis.uPackets.value[i].set(...pack);
+       else unis.uPackets.value[i].set(0,0,0,1);
+     }
      unis.uPhase.value=phase;unis.uBass.value=energy.bass;unis.uDrive.value=energy.volume;
      unis.uBeat.value=smoothBeat;unis.uColor.value=hue;unis.uVocal.value=energy.vocals;unis.uAir.value=energy.treble;
      layer.hidden=false;

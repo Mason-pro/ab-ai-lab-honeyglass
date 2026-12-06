@@ -37,3 +37,9 @@ main{position:relative}
 
 #sea3d{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
 .party #fx{z-index:1}
+
+#sensitivityWrap{display:inline-flex;align-items:center;gap:.55em;background:#091124e8;color:#edf7ff;border:1px solid #85b4c27a;border-radius:50px;padding:.48em .83em;font:600 13px Arial}
+#sensitivityWrap input{width:clamp(65px,9vw,120px);accent-color:#82d7f4}
+#sensitivityWrap output{min-width:34px;font-variant-numeric:tabular-nums}
+
+.party main::after{content:'';position:absolute;inset:0;z-index:2;pointer-events:none;opacity:.16;mix-blend-mode:soft-light;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.76' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.65'/%3E%3C/svg%3E");background-size:160px 160px}

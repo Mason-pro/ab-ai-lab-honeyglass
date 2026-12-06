@@ -7,6 +7,6 @@
 <button id="stems" type="button" hidden>Stems</button>
 <button id="demo" type="button" hidden>Try a synth beat</button>
 <button id="full" type="button" aria-keyshortcuts="F">Fullscreen</button>
-<p id="status" role="status" hidden></p>
+<label id="sensitivityWrap" hidden>Response <input type="range" id="sensitivity" min="0.45" max="2.3" step="0.05" value="1" aria-label="Visual sensitivity"><output id="sensitivityValue" for="sensitivity">1.00×</output></label><p id="status" role="status" hidden></p>
 </div>
 <dialog id="stemDialog" aria-labelledby="stemTitle"><h2 id="stemTitle">Play synchronized stems</h2><p id="stemHelp"></p><div id="stemFields"></div><button id="stemPlay" type="button">Play stems</button><button id="stemClose" type="button">Close</button></dialog><script type="module" src="assets/ocean.mjs"></script><script src="assets/app.js"></script></html>

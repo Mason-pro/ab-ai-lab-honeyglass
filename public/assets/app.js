@@ -102,7 +102,7 @@ let wavePulse=null,rmsData=null,activeContext=null;
 let lastFrame=0, slow={drums:0,bass:0,keys:0,guitar:0,vocals:0,volume:0,treble:0}, baselines={}, cooldowns={}, beads=[], breakers=[], honey=[], shorePhase=0;
 const tau=Math.PI*2,clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),rnd=(a,b)=>a+Math.random()*(b-a);
 function oceanReset(){
- lastFrame=0;wavePulse?.reset();window.HoneyglassOcean?.reset();cooldowns={};baselines={};Object.keys(slow).forEach(k=>slow[k]=0);
+ lastFrame=0;clearMusic();wavePulse?.reset();window.HoneyglassOcean?.reset();cooldowns={};baselines={};Object.keys(slow).forEach(k=>slow[k]=0);
  beads=[];breakers=[];trees=[];honey=[];shorePhase=0;woodCount=0;
 }
 function spectrum(a,b){
@@ -124,18 +124,229 @@ function glow(x,y,r,col,a){
  c.addColorStop(0,'rgba('+col+','+a+')');c.addColorStop(.35,'rgba('+col+','+(a*.45)+')');c.addColorStop(1,'rgba('+col+',0)');
  g.fillStyle=c;g.fillRect(x-r,y-r,r*2,r*2);
 }
-function rupture(b,t){
- const n=Math.round(23+b.force*67);
+let orchestra=null,lastInstrumentTime=null,stageEnergy={},waves=[],shoreGlints=[],notes=[],singer=0,paletteFlow=0,stagePhase=0;
+let stageSens=1;
+const ease=(a,b,t)=>a+(b-a)*t;
+function clearMusic(){
+ orchestra?.reset();lastInstrumentTime=null;stageEnergy={};
+ waves=[];shoreGlints=[];notes=[];singer=0;paletteFlow=0;stagePhase=0;
+}
+function musicFrame(t,dt,m,stemMode){
+ const api=window.HoneyglassOcean;
+ if(!orchestra&&api?.createMusicMeter)orchestra=api.createMusicMeter();
+ const audioClock=ctx?.currentTime??t;
+ if(ctx!==lastInstrumentTime){orchestra?.reset();lastInstrumentTime=ctx}
+ if(!orchestra)return Object.fromEntries(Object.keys(m).map(key=>[key,{level:clamp(m[key]*stageSens),hit:pop(t,key,m[key],.22/stageSens,dt,key==='drums'?.21:.28)?.55:0,impulse:0}]));
+ return orchestra.sample(audioClock,dt,m,stageSens);
+}
+function newSwell(t,force,period){
+ // Same world-space packet is shared by the Three.js mesh, the visible lip, and spray.
+ const x=.16+.68*(.5+.5*Math.sin(stagePhase*4.3+t*.328));
+ const edge=coast(x);
+ const end=clamp(4.15/Math.max(.11,edge-.5),8.8,30);
+ const start=Math.min(103,end*(3.7+force*.6));
+ waves.push({x,y:edge,t,force,span:.23+force*.24,start,end,duration:clamp(period?period*2.15:1.74-force*.55,.86,2.25),landed:false,phase:t*1.7});
+ if(waves.length>8)waves.shift();
+}
+function front(wave,t,x){
+ const k=clamp((t-wave.t)/wave.duration), d=ease(wave.start,wave.end,k);
+ const progression=clamp((1/d-1/wave.start)/(1/wave.end-1/wave.start));
+ const shore=coast(x);
+ return {k,d,progression,y:ease(.525+(shore-.525)*.085,shore-.004,progression)};
+}
+function addDrumSplash(e,t){
+ const n=Math.round(35+e.force*88);
  for(let i=0;i<n;i++){
-  const x=clamp(b.x+rnd(-.10,.10),.01,.99),y=coast(x);
-  beads.push({x,y,vx:rnd(-.08,.13),vy:-rnd(.05,.24)*(.56+b.force*.74),t,ttl:rnd(.38,1.4),radius:rnd(.55,2.25),gold:i%6===0});
+  const x=clamp(e.x+rnd(-e.span*.63,e.span*.63),.012,.988),y=coast(x)-rnd(.004,.018);
+  const gain=(.46+e.force*.83);
+  beads.push({x,y,vx:rnd(-.10,.10),vy:-rnd(.055,.24)*gain,t:t+rnd(-.018,.038),ttl:rnd(.28,.94),radius:rnd(.55,2.1),gold:i%9===0});
  }
- for(let j=0;j<5;j++){const x=clamp(b.x+rnd(-.10,.10));honey.push({x,t:t+rnd(0,.15),a:rnd(.35,1)*b.force});}
- if(beads.length>390)beads.splice(0,beads.length-390);
+ for(let i=0;i<4;i++)shoreGlints.push({t:t+i*.046,x:clamp(e.x+rnd(-.12,.12)),a:e.force*(.45+i*.13)});
+ if(beads.length>490)beads.splice(0,beads.length-490);
 }
-function wave(t,force,period){
- const x=rnd(.16,.94);breakers.push({x,t,force,span:rnd(.18,.38),duration:period?clamp(period*1.8,.54,1.65):1.60-force*.70,hit:false,phase:rnd(0,tau)});
+function seaPacketUniforms(t){
+ return waves.filter(e=>!e.landed).slice(-6).map(e=>{
+  const p=front(e,t,e.x);
+  return [p.d,e.force*Math.sin((.15+.85*p.k)*2.58),e.x,e.span];
+ });
 }
+function drawMovingSurf(t,U,gpu){
+ if(!gpu){
+  // The spacing opens as water moves toward the camera, even without WebGL.
+  for(let j=0;j<10;j++){
+   const depth=1-((stagePhase*.29+j/10)%1);
+   const approach=(Math.exp((1-depth)*3.4)-1)/(Math.exp(3.4)-1);
+   g.beginPath();
+   for(let i=0;i<=64;i++){
+    const x=i/64,edge=coast(x),y=.522+(edge-.527)*approach+Math.sin(x*14+stagePhase*1.9+j*.43)*.011*approach;
+    if(i===0)g.moveTo(0,y*h);else g.lineTo(w*x,y*h);
+   }
+   g.lineWidth=1.15+approach*2.7;
+   g.strokeStyle='rgba(135,226,255,'+(.07+approach*.18+stageEnergy.bass.level*.12)+')';g.stroke();
+  }
+ }
+ waves=waves.filter(e=>t-e.t<e.duration+.91);
+ for(const e of waves){
+  const b=front(e,t,e.x),a=clamp(1-(t-e.t-e.duration)*1.4);
+  if(!e.landed&&b.k>=.95){e.landed=true;addDrumSplash(e,t)}
+  const x0=clamp(e.x-e.span),x1=clamp(e.x+e.span), p=b.progression;
+  const scale=(.0025+.026*p*p)*(.48+e.force*.89);
+  const points=[];
+  for(let i=0;i<=64;i++){
+   const k=i/64,x=ease(x0,x1,k),f=front(e,t,x);
+   const cross=(Math.sin(k*13+e.phase)*.56+Math.sin(k*38+e.phase*.8)*.26+Math.sin(k*75+e.phase*1.8)*.18);
+   const shore=coast(x),y=Math.min(shore+.005,f.y+cross*scale*Math.sin(k*Math.PI));
+   points.push([x*w,y*h,k,cross]);
+  }
+  g.beginPath();
+  for(const [x,y] of points)g.lineTo(x,y);
+  for(let i=points.length-1;i>=0;i--){
+   const [x,y,k,c]=points[i], lip=(.009+e.force*.019)*(p*p)*h*Math.sin(k*Math.PI);
+   g.lineTo(x,y-lip*(.62+c*.23));
+  }
+  g.closePath();
+  const surf=g.createLinearGradient(x0*w,0,x1*w,0);
+  surf.addColorStop(0,'rgba(23,153,234,0)');surf.addColorStop(.38,'rgba(74,183,245,'+(a*(.06+p*.28))+')');
+  surf.addColorStop(.62,'rgba(142,239,248,'+(a*(.04+p*.37))+')');surf.addColorStop(1,'rgba(23,153,234,0)');
+  g.fillStyle=surf;g.fill();
+  // The near lip frays into pieces instead of reading like a drawn neon line.
+  g.lineCap='round';g.lineWidth=U*(.0006+p*p*(.0022+e.force*.0019));
+  for(let j=2;j<points.length-2;j+=2){
+   const [x,y,k,c]=points[j],[nx,ny]=points[j+2];
+   const vary=.20+.80*clamp(.60+c*.41+.28*Math.sin(j*2.3+e.phase-t*7.2));
+   const alpha=a*clamp((p-.17)*1.38)*Math.sin(k*Math.PI)*vary;
+   if(alpha<.03)continue;
+   g.strokeStyle='rgba(203,249,255,'+alpha+')';g.beginPath();g.moveTo(x,y);g.lineTo(nx,ny);g.stroke();
+  }
+ }
+}
+function drawInstrumentWorld(t,dt,U){
+ const d=stageEnergy,synth=d.keys.level, guitar=d.guitar.level, v=d.vocals.level,air=d.treble.level,bass=d.bass.level;
+ stagePhase+=dt*(.74+d.volume.level*.72+bass*.53);
+ paletteFlow=(paletteFlow+dt*(.028+synth*.10+guitar*.07))%1;
+ singer+=(v-singer)*(1-Math.exp(-dt*(v>singer?11:2.3)));
+ if(d.guitar.hit)notes.push({t,x:.15+(t*.177%.70),a:d.guitar.hit,kind:'guitar'});
+ if(d.keys.hit)notes.push({t,x:.20+(t*.113%.59),a:d.keys.hit,kind:'keys'});
+ notes=notes.filter(n=>t-n.t<2.5).slice(-24);
+ // Sustained recorded voices bend translucent aurora bands; the band expands and recedes with the lead.
+ if(singer>.006){
+  for(let j=0;j<4;j++){
+   const a=g.createLinearGradient(0,0,w,0);
+   a.addColorStop(0,'rgba(98,107,255,0)');
+   a.addColorStop(.39,'hsla('+(262+30*singer+j*9)+',96%,71%,'+(.08+singer*.27)+')');
+   a.addColorStop(.74,'hsla('+(195+j*11)+',98%,68%,'+(singer*.32)+')');
+   a.addColorStop(1,'rgba(152,66,245,0)');
+   g.beginPath();
+   for(let i=0;i<=52;i++){
+    const x=i/52,y=.34+j*.024-singer*.051+Math.sin(x*7.6+stagePhase*.31+j*.38)*(.020+singer*.062)+Math.sin(x*17-t*.22+j*.70)*.020;
+    i?g.lineTo(x*w,y*h):g.moveTo(0,y*h);
+   }
+   g.lineWidth=U*(.003+j*.0018+singer*.019);
+   g.strokeStyle=a;g.stroke();
+  }
+ }
+ if(d.bass.level>.014){
+  const breadth=U*(.16+bass*.25);
+  glow(w*(.52+.08*Math.sin(stagePhase*.63)),h*.79,breadth,'83,85,244',bass*.51);
+  glow(w*(.66+.12*Math.sin(stagePhase*.41)),h*.87,U*.16,'245,139,57',bass*.26);
+ }
+ for(const n of notes){
+  const age=t-n.t,f=1-clamp(age/(n.kind==='keys'?2.4:1.8));if(f<=0)continue;
+  if(n.kind==='guitar'){
+   // Plucked strings shed thin concentric rings into the shallows.
+   const y=coast(n.x)-.052-.038*age;
+   g.strokeStyle='hsla('+(180+n.a*47)+',96%,75%,'+(f*n.a*.76)+')';g.lineWidth=U*.00145;
+   for(let j=0;j<3;j++){
+    const radius=U*(.006+age*.10+j*.010);
+    g.beginPath();g.ellipse(n.x*w,y*h,radius,radius*.27,0,.1,tau-.27);g.stroke();
+   }
+  }else{
+   // Harmonic blooms open like refracted glass anemones; higher energy produces more petals.
+   const y=coast(n.x)-.062, R=U*(.028+age*.065)*n.a;
+   for(let j=0;j<6;j++){
+    const th=t*.46+n.t+j*tau/6,x=n.x*w+R*.76*Math.cos(th), yy=y*h+R*.35*Math.sin(th);
+    glow(x,yy,R*.69,j%2?'172,142,155':'103,197,183',f*n.a*.45);
+    g.beginPath();g.ellipse(x,yy,R*.63,R*.23,th*.42,0,tau);
+    g.strokeStyle='hsla('+((paletteFlow*330+j*38+180)%360)+',100%,77%,'+(f*n.a*.51)+')';g.lineWidth=.9;g.stroke();
+   }
+  }
+ }
+ if(air>.012){
+  const a=clamp(air*.66+d.treble.impulse*.30), x=w*.72,y=h*.292;
+  glow(x,y,U*.22,'111,185,255',a*.66);
+  const lens=g.createLinearGradient(w*.12,0,w,0);
+  lens.addColorStop(0,'rgba(255,180,241,0)');lens.addColorStop(.68,'rgba(175,228,255,'+(a*.74)+')');lens.addColorStop(1,'rgba(255,180,241,0)');
+  g.fillStyle=lens;g.fillRect(w*.12,y,w*.88,1+a*1.8);
+ }
+}
+function chromeReef(t,synth,volume,air){
+ // Mirrored liquid object built from paths, not sampled from the reference image.
+ const U=Math.min(w,h),S=U*.0020, x=w*.62, y=h*(.79+.006*Math.sin(stagePhase*.83));
+ const stretch=(.85+synth*.27+volume*.10),bend=Math.sin(t*.66)*4+synth*8;
+ g.save();g.translate(x,y);g.scale(S,S*stretch);g.rotate(.012*Math.sin(t*.63));g.globalCompositeOperation='source-over';
+ g.fillStyle='rgba(20,26,21,.25)';g.beginPath();g.ellipse(0,19,52,6,0,0,tau);g.fill();
+ const chrome=g.createLinearGradient(-48,-45,53,-22);
+ chrome.addColorStop(0,'#172831');chrome.addColorStop(.11,'#7fcbc4');chrome.addColorStop(.23,'#f9eed1');chrome.addColorStop(.32,'#b3c3a6');
+ chrome.addColorStop(.45,'#29382e');chrome.addColorStop(.55,'#101c25');chrome.addColorStop(.64,'#b4795d');chrome.addColorStop(.76,'#f4c89e');chrome.addColorStop(.91,'#375e64');chrome.addColorStop(1,'#e8f4d9');
+ g.beginPath();
+ g.moveTo(-53,-90-bend*.3);g.bezierCurveTo(-9,-103,47,-89+bend*.7,63,-74+bend);
+ g.bezierCurveTo(77,-59+bend,35,-57,13,-43);
+ g.bezierCurveTo(-5,-32,-3,-15,2,2);
+ g.bezierCurveTo(11,8,52,7,47,15);
+ g.bezierCurveTo(42,24,-37,23,-47,16);
+ g.bezierCurveTo(-60,8,-18,6,-10,0);
+ g.bezierCurveTo(-4,-20,-14,-39,-27,-57);
+ g.bezierCurveTo(-38,-72,-44,-80,-53,-90-bend*.3);
+ g.closePath();g.fillStyle=chrome;g.fill();g.lineWidth=.9+air*.46;g.strokeStyle='#f0ecc9a5';g.stroke();
+ g.beginPath();g.moveTo(-48,-88-bend*.3);g.bezierCurveTo(-17,-82,37,-76,57,-66+bend);g.bezierCurveTo(41,-65,12,-63,1,-47);g.bezierCurveTo(-4,-35,-5,-20,-4,5);
+ const shine=g.createLinearGradient(-51,-86,12,8);
+ shine.addColorStop(0,'rgba(247,255,225,.92)');shine.addColorStop(.35,'rgba(255,217,179,.27)');shine.addColorStop(.72,'rgba(230,249,229,.85)');shine.addColorStop(1,'rgba(121,187,181,.30)');
+ g.lineWidth=1.65;g.strokeStyle=shine;g.stroke();
+ g.beginPath();g.ellipse(-1,15,42,4,-.020,0,tau);g.strokeStyle='rgba(225,249,220,.53)';g.lineWidth=.9;g.stroke();
+ g.restore();
+}
+
+function drawParadeBoat(t,bass,air){
+ // Distant reconstruction from the owner's reference: low sportfish hull, stepped lighted tower,
+ // tall starboard aerial, warm Santa, cyan trim and a rainbow hull string.
+ const U=Math.min(w,h), scale=U*.00112, x=w*(.235+.065*Math.sin(t*.046)), y=h*(.545+.0038*Math.sin(stagePhase*1.64)+bass*.0037);
+ g.save();g.translate(x,y);g.rotate(.036*Math.sin(stagePhase*.98));g.scale(scale,scale);
+ g.globalCompositeOperation='source-over';g.globalAlpha=.99;
+ g.fillStyle='#10172c';g.strokeStyle='#45598a';g.lineWidth=1.4;
+ g.beginPath();g.moveTo(-74,-6);g.quadraticCurveTo(-25,-16,24,-11);g.quadraticCurveTo(53,-10,75,1);g.lineTo(62,11);g.quadraticCurveTo(28,16,-53,10);g.quadraticCurveTo(-65,5,-74,-6);g.fill();g.stroke();
+ g.fillStyle='#18213a';
+ g.beginPath();g.moveTo(-26,-12);g.lineTo(-19,-30);g.lineTo(38,-30);g.lineTo(53,-13);g.closePath();g.fill();
+ const frame=[[-24,-31],[5,-67],[24,-68],[43,-32],[-24,-31]];
+ g.strokeStyle='#7784ac';g.lineWidth=1.6;g.beginPath();frame.forEach(([xx,yy],i)=>i?g.lineTo(xx,yy):g.moveTo(xx,yy));g.stroke();
+ g.beginPath();g.moveTo(-7,-53);g.lineTo(30,-55);g.moveTo(1,-47);g.lineTo(9,-68);g.moveTo(55,-4);g.quadraticCurveTo(65,-45,72,-100);g.stroke();
+ g.globalCompositeOperation='screen';
+ const garland=(xa,ya,xb,yb,count,colors,size)=>{
+  for(let i=0;i<count;i++){const f=i/(count-1),xx=ease(xa,xb,f),yy=ease(ya,yb,f)+Math.sin(f*Math.PI)*(xa< -60?-3:1),color=colors[i%colors.length];
+   g.shadowColor=color;g.shadowBlur=5+air*3;g.fillStyle=color;g.globalAlpha=.80+.19*Math.sin(t*1.5+i*1.1)**2;
+   g.beginPath();g.arc(xx,yy,size,0,tau);g.fill();
+  }
+ };
+ garland(-72,-6,72,0,44,['#59e9ff','#ed63ee','#ffba61','#6aff9a','#b078ff'],1.23);
+ garland(-25,-31,44,-31,20,['#66dfff','#b5f8ff','#497dff'],1.25);
+ garland(5,-68,24,-68,8,['#66dfff','#b5f8ff'],1.3);
+ garland(56,-4,72,-100,26,['#5db1ff','#ad89fc','#4fe8ff'],.98);
+ g.shadowBlur=0;g.globalAlpha=.95;
+ g.fillStyle='#ef586a';g.beginPath();g.ellipse(-37,-22,6.1,12,-.10,0,tau);g.fill();
+ g.fillStyle='#ffe4bd';g.beginPath();g.arc(-37,-29,4.55,0,tau);g.fill();
+ g.fillStyle='#ec5061';g.beginPath();g.moveTo(-43,-30);g.lineTo(-37,-41);g.lineTo(-32,-30);g.closePath();g.fill();
+ g.fillStyle='#e8fff3';g.fillRect(-44,-31,13,2);g.fillRect(-42,-17,9,2);
+ for(let j=0;j<5;j++){
+  const yy=-72-j*3.5,gx=13-j*.5,ww=9-j*1.5;
+  g.strokeStyle=j%2?'#7bfddf':'#a0c6ff';g.lineWidth=1.8;g.beginPath();g.moveTo(gx-ww/2,yy);g.lineTo(gx+ww/2,yy);g.stroke();
+ }
+ for(let i=0;i<22;i++){
+  const xx=-66+i*6.1+Math.sin(t*1.9+i)*2,yy=14+(i%4)*1.4;
+  g.strokeStyle=['rgba(72,164,238,.26)','rgba(230,88,218,.24)','rgba(116,225,157,.23)'][i%3];
+  g.lineWidth=1.1;g.beginPath();g.moveTo(xx,yy);g.lineTo(xx+4+1.6*Math.sin(t*2.2+i),yy+3+(i%3)*4);g.stroke();
+ }
+ g.restore();
+}
+
 function draw(ms){
  if(!mode)return;
  const t=ms*.001,dt=clamp(t-lastFrame,.001,.065);lastFrame=t;
@@ -157,65 +368,38 @@ function draw(ms){
  if(pulse)m.volume=pulse.loud;
  for(const key of Object.keys(slow))slow[key]+=(m[key]-slow[key])*(1-Math.exp(-dt*(m[key]>slow[key]?16:4.5)));
  g.clearRect(0,0,w,h);
- if(reduce.matches){window.HoneyglassOcean?.show(false);raf=requestAnimationFrame(draw);return;}
- const U=Math.min(w,h),v=slow.volume,b=slow.bass, playing=!!analyser;
- const strike=playing?(pulse?.beat??(pop(t,'drums',m.drums,.24,dt,.24)?.62:0)):0;
- const gpu=window.HoneyglassOcean?.frame(dt,slow,strike)??false;
- if(strike>0)wave(t,clamp(.14+v*.36+b*.40+strike*.30),pulse?.period);
- const interval=3.2-v*.92-b*.47;
- shorePhase+=dt*(.19+v*.43+b*.54);
- if(playing && v>.15 && t-(cooldowns.ambient??-99)>interval && (!strike&&!pulse?.period) &&
-    !breakers.some(a=>t-a.t<1.0)){wave(t,clamp(.12+v*.40+b*.41));cooldowns.ambient=t;}
- if(playing&&pop(t,'keys',m.keys,.239,dt,1.08))newTree(t,m.keys,'keys');
- if(playing&&pop(t,'guitar',m.guitar,.245,dt,1.22))newTree(t,m.guitar,'guitar');
+ if(reduce.matches){window.HoneyglassOcean?.show(false);drawParadeBoat(0,0,0);chromeReef(0,0,0,0);raf=requestAnimationFrame(draw);return;}
+ const U=Math.min(w,h), playing=!!analyser;
+ stageEnergy=musicFrame(t,dt,m,stemReady);
+ const drums=stageEnergy.drums,bass=stageEnergy.bass,volume=stageEnergy.volume;
+ const strike=playing?drums.hit:0;
+ // Immediate drum accents stay in time; the associated swell travels in from offshore.
+ if(strike>.23){
+  const intensity=clamp(.18+volume.level*.25+bass.level*.26+strike*.48);
+  newSwell(t,intensity,pulse?.period);
+  const e=waves.at(-1);
+  shoreGlints.push({x:e.x,t,a:strike*.43});
+ }
+ if(bass.hit>.40&&t-(cooldowns.softWave??-99)>.64&&!waves.some(e=>t-e.t<.22)){
+  newSwell(t,.22+bass.hit*.54,pulse?.period);cooldowns.softWave=t;
+ }
+ if(playing&&volume.level>.17&&t-(cooldowns.ambient??-99)>3.30-volume.level&& !waves.some(e=>t-e.t<1.12)){
+  newSwell(t,.15+volume.level*.33+bass.level*.34);cooldowns.ambient=t;
+ }
+ const levels=Object.fromEntries(Object.entries(stageEnergy).map(([k,v])=>[k,v.level]));
+ const gpu=window.HoneyglassOcean?.frame(dt,levels,strike,seaPacketUniforms(t))??false;
  g.globalCompositeOperation='screen';
- glow(w*.72,h*.292,U*.25,'103,201,255',.14+slow.vocals*.54);
- glow(w*.37,h*.36,U*.42,'192,68,240',.06+slow.vocals*.23);
- if(slow.vocals>.06){
-  for(let j=0;j<4;j++){
-   const a=g.createLinearGradient(0,0,w,0);a.addColorStop(0,'#0000');a.addColorStop(.52,'rgba(211,118,255,'+slow.vocals*.27+')');a.addColorStop(1,'#0000');
-   g.beginPath();
-   for(let i=0;i<=60;i++){const x=i/60;const y=h*(.22+j*.037+Math.sin(x*8+shorePhase*.64+j*.37)*.050+Math.sin(x*16-t*.41)*.02);
-    i?g.lineTo(x*w,y):g.moveTo(0,y)}
-   g.strokeStyle=a;g.lineWidth=U*(.010+j*.006);g.stroke();
-  }
+ drawInstrumentWorld(t,dt,U);
+ drawMovingSurf(t,U,gpu);
+ shoreGlints=shoreGlints.filter(p=>t-p.t<1.48).slice(-28);
+ for(const p of shoreGlints){
+  const a=t-p.t;if(a<0)continue;
+  const y=coast(p.x)+.014+a*.016, r=(.010+a*.065)*U, f=Math.pow(1-a/1.48,2);
+  g.save();g.translate(p.x*w,y*h);g.scale(1,.17);glow(0,0,r,'255,181,82',p.a*f*.82);g.restore();
  }
- if(slow.treble>.13){
-  const fl=clamp((slow.treble-.13)*1.7);
-  const x=w*.72,y=h*.292;const a=g.createLinearGradient(w*.15,0,w,0);a.addColorStop(0,'#0000');a.addColorStop(.66,'rgba(123,221,255,'+fl*.66+')');a.addColorStop(1,'#0000');
-  g.fillStyle=a;g.fillRect(w*.15,y,w*.85,1+fl*2);
-  for(let i=0;i<4;i++)glow(x-w*(.13+i*.09),y+h*(.055+i*.050),U*(.009+i*.012),'161,95,255',fl*(.26-i*.033));
- }
- if(!gpu)for(let row=0;row<9;row++){
-  const p=(shorePhase*.65+row/9)%1;
-  g.beginPath();
-  for(let i=0;i<=64;i++){
-   const x=i/64,shore=coast(x), y=.52+(shore-.54)*p+Math.sin(x*21+shorePhase*2+row*.8)*.008*(.45+p+b);
-   i?g.lineTo(x*w,y*h):g.moveTo(0,y*h)
-  }
-  const a=g.createLinearGradient(0,0,w,0);a.addColorStop(0,'#0000');a.addColorStop(.35,'rgba(63,187,255,'+(.09+b*.20)*p+')');a.addColorStop(.77,'rgba(102,237,255,'+(.10+b*.25)*p+')');a.addColorStop(1,'#0000');
-  g.strokeStyle=a;g.lineWidth=1+p*(1+b*3);g.stroke();
- }
- breakers=breakers.filter(e=>t-e.t<e.duration+1.05);
- for(const e of breakers){
-  const phase=(t-e.t)/e.duration,run=Math.min(1,phase);
-  if(phase>.95&&!e.hit){e.hit=true;rupture(e,t)}
-  const alpha=clamp(.20+phase*1.7)*(1-clamp((phase-1)*1.5))*.78;
-  const x0=clamp(e.x-e.span),x1=clamp(e.x+e.span);
-  const line=g.createLinearGradient(x0*w,0,x1*w,0);line.addColorStop(0,'#afefff00');line.addColorStop(.44,'rgba(109,234,252,'+alpha+')');line.addColorStop(.65,'rgba(247,255,253,'+alpha+')');line.addColorStop(1,'#afefff00');
-  const points=[];
-  for(let i=0;i<=64;i++){const k=i/64,x=x0+(x1-x0)*k,edge=coast(x),offshore=Math.max(.540,edge-.235);
-   const y=offshore+(edge-offshore)*run+(Math.sin(k*8+e.phase)*.017+Math.sin(k*39+e.phase)*.004)*(e.force+.32)*Math.sin(k*Math.PI);
-   points.push([x*w,y*h]);}
-  g.beginPath();for(const [x,y] of points)g.lineTo(x,y);for(let i=points.length-1;i>=0;i--)g.lineTo(points[i][0],points[i][1]-h*(.006+e.force*.040)*Math.sin(i/64*Math.PI));g.closePath();
-  g.fillStyle='rgba(25,144,194,'+(alpha*.24)+')';g.fill();
-  g.beginPath();for(const [x,y] of points)g.lineTo(x,y);g.lineWidth=.75+alpha*(1.1+e.force*4.6);g.strokeStyle=line;g.stroke();
-  if(phase>1){const retreat=clamp((phase-1)*1.63);g.beginPath();for(const [x,y] of points)g.lineTo(x,y+h*.037*Math.sin(retreat*Math.PI));g.strokeStyle='rgba(255,193,84,'+alpha*.42+')';g.lineWidth=1;g.stroke();}
- }
- honey=honey.filter(p=>t-p.t<2.1);
- for(const p of honey){
-  const life=t-p.t;if(life<0)continue;const y=coast(p.x)+.015+life*.013, r=(.012+life*.039)*U;
-  g.save();g.translate(p.x*w,y*h);g.scale(1,.24);glow(0,0,r,'255,166,45',p.a*(1-life/2.1)*.72);g.restore();
+ // A few strong sustained chords still grow reeds; ordinary notes have their own faster visuals.
+ for(const k of ['keys','guitar'])if(stemReady&&stageEnergy[k].hit>.79&&stageEnergy[k].level>.36&&t-(cooldowns['reed'+k]??-99)>6.5){
+   newTree(t,stageEnergy[k].hit,k);cooldowns['reed'+k]=t;
  }
  beads=beads.filter(p=>t-p.t<p.ttl);
  for(const p of beads){
@@ -225,13 +409,15 @@ function draw(ms){
  }
  g.globalCompositeOperation='source-over';
  trees=trees.filter(q=>t-q.t<22);
- for(const tree of trees)drawTree(tree,t,dt,slow[tree.part]);
+ for(const tree of trees)drawTree(tree,t,dt,stageEnergy[tree.part].level);
+ drawParadeBoat(t,stageEnergy.bass.level,stageEnergy.treble.level);
+ chromeReef(t,stageEnergy.keys.level,volume.level,stageEnergy.treble.level);
  raf=requestAnimationFrame(draw);
 }
 
 function toggle(){
   mode=!mode;document.body.classList.toggle('party',mode);$('party').setAttribute('aria-pressed',String(mode));$('party').textContent=mode?'Back to Lab':'Party Mode';
-  for(const id of ['mic','track','demo','stems','status','fx'])$(id).hidden=!mode;
+  for(const id of ['mic','track','demo','stems','sensitivityWrap','status','fx'])$(id).hidden=!mode;
   ui.classList.toggle('setup',mode);reveal();
   if(mode){window.HoneyglassOcean?.show(true);oceanReset();status('Choose a source. True instrument tracking uses synchronized stems.');raf=requestAnimationFrame(draw)}
   else{window.HoneyglassOcean?.show(false);cancelAnimationFrame(raf);stopSource();oceanReset();document.documentElement.style.removeProperty('--pulse')}
@@ -336,11 +522,12 @@ function meterStems(){
   a.meter.getFloatTimeDomainData(a.time);
   let energy=0,max=0;for(const v of a.time){energy+=v*v;max=Math.max(max,Math.abs(v))}
   const rms=Math.sqrt(energy/a.time.length);
-  a.peak=Math.max(.10,Math.max(rms,a.peak*.994));
+  a.peak=Math.max(.045,Math.max(rms,a.peak*.991));
   out[id]=clamp((rms/a.peak)*.81+max*.23);
  }
  return out;
 }
+$('sensitivity').addEventListener('input',e=>{stageSens=Number(e.target.value);$('sensitivityValue').textContent=stageSens.toFixed(2)+'×'});
 $('stems').onclick=()=>{$('stemHelp').textContent='Choose exports from the same song, all starting at the same timestamp. Files stay on this device.';sd.showModal();};
 $('stemPlay').onclick=playStems;
 $('stemClose').onclick=()=>sd.close();
